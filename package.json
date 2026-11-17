@@ -19,6 +19,7 @@
     "@aws-sdk/client-s3": "3.1121.0",
     "@aws-sdk/s3-request-presigner": "3.1121.0",
     "@codesandbox/sandpack-react": "^2.20.0",
+    "@lordicon/element": "^3.0.2",
     "@react-three/drei": "^9.122.0",
     "@react-three/fiber": "^8.18.0",
     "@supabase/ssr": "^0.6.1",

@@ -201,7 +201,7 @@ export default function LandingPage() {
           <button type="button" className="landing-about-action" onClick={() => setDialog('about')}>
             {t('landing.aboutProject')}
           </button>
-          <ThemeToggle className="landing-theme-toggle" />
+          <ThemeToggle className="landing-theme-toggle" travel />
           {isAdminViewer && presence && (
             <span
               className="landing-live-badge"

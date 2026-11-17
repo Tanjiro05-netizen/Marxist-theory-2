@@ -12,6 +12,14 @@ import { style } from '@vanilla-extract/css';
 const SLIDE = 'transform var(--dur-element) cubic-bezier(0.3, 1.4, 0.35, 1)';
 const FADE = 'opacity var(--dur-element) var(--ease-standard)';
 
+/* The pill on the landing page and the one in the header bar carry this name,
+   so the toggle itself travels between them on the way into the platform —
+   the third shared element after the wordmark and its rule. Both ends of the
+   pair must never render twice (the mobile drawer's copy stays unnamed). */
+export const travel = style({
+  viewTransitionName: 'theme-toggle',
+});
+
 export const switchBtn = style({
   display: 'inline-flex',
   alignItems: 'center',

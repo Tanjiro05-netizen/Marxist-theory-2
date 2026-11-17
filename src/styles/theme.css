@@ -60,7 +60,11 @@
      ───────────────────────────────────────────────────────────────────── */
   --dur-micro: 160ms;
   --dur-element: 300ms;
-  --dur-place: 860ms;
+  /* Was 860ms. Everything in styles/view-transitions.css is struck from this
+     one value, so a touch more of it slows the landing fade, the shared
+     elements that travel over it and the theme reveal together, proportions
+     and overlap intact. */
+  --dur-place: 960ms;
   --dur-spin: 800ms;
 
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);

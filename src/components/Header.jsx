@@ -319,7 +319,10 @@ const Header = ({ bandStatic = false }) => {
                                 {presence.total}
                             </span>
                         )}
-                        <ThemeToggle />
+                        {/* `travel` pairs this pill with the landing page's, so the
+                            toggle itself crosses the fade into the band. The drawer's
+                            copy below stays unnamed — a pair renders once per page. */}
+                        <ThemeToggle travel />
                         {user ? (
                             <button
                                 onClick={handleLogout}
