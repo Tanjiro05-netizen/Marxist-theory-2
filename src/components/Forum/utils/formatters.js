@@ -3,6 +3,9 @@ import i18n from '../../../i18n'
 export function formatDate(date, includeTime = true) {
   const d = new Date(date)
   const locale = i18n.resolvedLanguage || i18n.language || 'en'
+  // Intl throws on a date it cannot read, and this runs mid-render: one
+  // malformed timestamp would replace the whole page with the error screen.
+  if (Number.isNaN(d.getTime())) return ''
   return new Intl.DateTimeFormat(locale, includeTime
     ? { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }
     : { year: 'numeric', month: '2-digit', day: '2-digit' }

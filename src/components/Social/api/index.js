@@ -10,64 +10,17 @@ export const SOCIAL_PROFILE_SELECT = [
   'following_count',
 ].join(', ')
 
+/* A post can point at two other posts — the one it reposts and the one it
+   quotes — but those cannot be embedded here. Each is a foreign key from
+   social_posts to itself, and the API only joins such a key one way round:
+   "the posts that repost this one", an array of the wrong rows. They are read
+   by id in a second query instead; see resolvePostReferences. */
 const SOCIAL_POST_SELECT = `
   *,
-  author:profiles!author_id(${SOCIAL_PROFILE_SELECT}),
-  quoted_post:social_posts!quoted_post_id(
-    id,
-    author_id,
-    content,
-    title,
-    board_slug,
-    anonymous_name,
-    is_anonymous,
-    created_at,
-    author:profiles!author_id(${SOCIAL_PROFILE_SELECT})
-  ),
-  reposted_post:social_posts!repost_of_id(
-    id,
-    author_id,
-    content,
-    title,
-    board_slug,
-    anonymous_name,
-    is_anonymous,
-    created_at,
-    reply_count,
-    like_count,
-    repost_count,
-    quote_count,
-    author:profiles!author_id(${SOCIAL_PROFILE_SELECT})
-  )
+  author:profiles!author_id(${SOCIAL_PROFILE_SELECT})
 `
 
-const PUBLIC_BOARD_POST_SELECT = `
-  *,
-  quoted_post:social_posts!quoted_post_id(
-    id,
-    author_id,
-    content,
-    title,
-    board_slug,
-    anonymous_name,
-    is_anonymous,
-    created_at
-  ),
-  reposted_post:social_posts!repost_of_id(
-    id,
-    author_id,
-    content,
-    title,
-    board_slug,
-    anonymous_name,
-    is_anonymous,
-    created_at,
-    reply_count,
-    like_count,
-    repost_count,
-    quote_count
-  )
-`
+const PUBLIC_BOARD_POST_SELECT = '*'
 
 const normalizePage = ({ data, count, page, limit }) => ({
   data: data || [],
@@ -85,13 +38,44 @@ const isProfilesPermissionError = (error) => Boolean(error)
 // profiles is granted only to authenticated (20260303170000 hardening), while
 // the localhost dev-auth bypass queries with the anon role. Retry those reads
 // once with the profiles-free select so local dev renders the feed (posts show
-// "Someone" identities) instead of a permission error.
+// "Someone" identities) instead of a permission error. The result names the
+// select that answered, so a follow-up read of the same rows can use it too.
 const readWithProfilesFallback = async (runWithSelect) => {
   const first = await runWithSelect(SOCIAL_POST_SELECT)
-  if (!isProfilesPermissionError(first.error)) return first
+  if (!isProfilesPermissionError(first.error)) return { ...first, select: SOCIAL_POST_SELECT }
   console.warn('Supabase denied the profiles embed; retrying without profile data.')
-  return runWithSelect(PUBLIC_BOARD_POST_SELECT)
+  return { ...(await runWithSelect(PUBLIC_BOARD_POST_SELECT)), select: PUBLIC_BOARD_POST_SELECT }
 }
+
+/* Attach reposted_post and quoted_post: an object when the pointed-at post can
+   be read, null when there is nothing to point at or it cannot be. Never an
+   array — consumers test these for truthiness. */
+const resolvePostReferences = async (rows, select) => {
+  const posts = (Array.isArray(rows) ? rows : [rows]).filter(Boolean)
+  const referencedIds = [...new Set(
+    posts.flatMap((post) => [post.repost_of_id, post.quoted_post_id]).filter(Boolean)
+  )]
+  const byId = new Map()
+
+  if (referencedIds.length) {
+    const { data, error } = await supabase
+      .from('social_posts')
+      .select(select)
+      .in('id', referencedIds)
+
+    // Context, not the post itself: if the lookup fails the posts still render.
+    if (error) console.warn('Failed to load reposted and quoted posts:', error)
+    for (const post of data || []) byId.set(post.id, post)
+  }
+
+  return posts.map((post) => ({
+    ...post,
+    reposted_post: byId.get(post.repost_of_id) || null,
+    quoted_post: byId.get(post.quoted_post_id) || null,
+  }))
+}
+
+const resolvePostReference = async (post, select) => (await resolvePostReferences(post, select))[0] || null
 
 const ignoreDuplicate = (error) => {
   if (!error) return
@@ -177,10 +161,15 @@ export const socialApiService = {
 
     const result = wantsProfiles
       ? await readWithProfilesFallback(run)
-      : await run(PUBLIC_BOARD_POST_SELECT)
+      : { ...(await run(PUBLIC_BOARD_POST_SELECT)), select: PUBLIC_BOARD_POST_SELECT }
     if (result.empty) return normalizePage({ data: [], count: 0, page, limit })
     if (result.error) throw result.error
-    return normalizePage({ data: result.data, count: result.count, page, limit })
+    return normalizePage({
+      data: await resolvePostReferences(result.data, result.select),
+      count: result.count,
+      page,
+      limit,
+    })
   },
 
   async getPost(postId, { includeProfiles = true } = {}) {
@@ -190,12 +179,12 @@ export const socialApiService = {
       .eq('id', postId)
       .single()
 
-    const { data, error } = includeProfiles
+    const { data, error, select } = includeProfiles
       ? await readWithProfilesFallback(run)
-      : await run(PUBLIC_BOARD_POST_SELECT)
+      : { ...(await run(PUBLIC_BOARD_POST_SELECT)), select: PUBLIC_BOARD_POST_SELECT }
 
     if (error) throw error
-    return data
+    return resolvePostReference(data, select)
   },
 
   async getThread(rootId, { includeProfiles = true } = {}) {
@@ -206,12 +195,12 @@ export const socialApiService = {
       .eq('is_deleted', false)
       .order('created_at', { ascending: true })
 
-    const { data, error } = includeProfiles
+    const { data, error, select } = includeProfiles
       ? await readWithProfilesFallback(run)
-      : await run(PUBLIC_BOARD_POST_SELECT)
+      : { ...(await run(PUBLIC_BOARD_POST_SELECT)), select: PUBLIC_BOARD_POST_SELECT }
 
     if (error) throw error
-    return data || []
+    return resolvePostReferences(data, select)
   },
 
   async createPost(postData, userId) {
@@ -219,6 +208,7 @@ export const socialApiService = {
     const isBoardPost = Boolean(boardSlug)
     const authorId = userId || (isBoardPost ? null : await getUserId())
     const isAnonymous = isBoardPost && Boolean(postData.isAnonymous || !authorId)
+    const select = authorId ? SOCIAL_POST_SELECT : PUBLIC_BOARD_POST_SELECT
 
     const { data, error } = await supabase
       .from('social_posts')
@@ -234,11 +224,11 @@ export const socialApiService = {
         anonymous_name: isAnonymous ? (postData.anonymousName?.trim() || 'Anonymous') : null,
         visibility: isBoardPost ? 'public' : (postData.visibility || 'public'),
       })
-      .select(authorId ? SOCIAL_POST_SELECT : PUBLIC_BOARD_POST_SELECT)
+      .select(select)
       .single()
 
     if (error) throw error
-    return data
+    return resolvePostReference(data, select)
   },
 
   async likePost(postId) {
@@ -282,7 +272,7 @@ export const socialApiService = {
       .single()
 
     ignoreDuplicate(error)
-    return data
+    return resolvePostReference(data, SOCIAL_POST_SELECT)
   },
 
   async unrepostPost(postId) {
