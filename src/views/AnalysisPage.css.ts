@@ -1,4 +1,4 @@
-import { style } from '@vanilla-extract/css';
+import { globalStyle, style } from '@vanilla-extract/css';
 import { vars } from '../styles/obsidianTheme.css.ts';
 
 export const page = style({ minHeight: '100vh', background: vars.color.background, color: vars.color.text });
@@ -42,18 +42,18 @@ export const readerCategory = style({ fontFamily: vars.font.label, fontSize: '10
 export const tabRow = style({ borderBottom: vars.border.subtle, marginBottom: vars.space.xl, display: 'flex', gap: vars.space.xl, justifyContent: 'center' });
 export const tabBtn = style({ padding: `${vars.space.md} ${vars.space.xxs}`, borderBottom: '2px solid transparent', fontSize: '13px', fontWeight: 500, color: vars.color.textMuted, background: 'none', border: 'none', borderBottomWidth: '2px', borderBottomStyle: 'solid', borderBottomColor: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap', transition: 'all var(--dur-micro) var(--ease-standard)', fontFamily: vars.font.body, selectors: { '&:hover': { color: vars.color.textSoft, borderBottomColor: vars.color.borderStrong } } });
 export const tabBtnActive = style({ color: vars.color.accent, borderBottomColor: vars.color.accent });
-export const contentPane = style({ fontSize: '17px', lineHeight: 1.9, selectors: {
-  '& > p:first-of-type::first-letter': {
-    fontFamily: vars.font.display,
-    fontWeight: 600,
-    fontSize: '3.4em',
-    float: 'left',
-    lineHeight: 0.8,
-    paddingRight: '0.14em',
-    paddingTop: '0.06em',
-    color: vars.color.accentHover,
-  },
-} });
+export const contentPane = style({ fontSize: '17px', lineHeight: 1.9 });
+
+globalStyle(`${contentPane} > p:first-of-type::first-letter`, {
+  fontFamily: vars.font.display,
+  fontWeight: 600,
+  fontSize: '3.4em',
+  float: 'left',
+  lineHeight: 0.8,
+  paddingRight: '0.14em',
+  paddingTop: '0.06em',
+  color: vars.color.accentHover,
+});
 
 /* Concordance jump highlight — sand wash reads on both light and dark */
 export const concordanceHit = style({ background: 'rgba(216, 199, 159, 0.35)', color: 'inherit', padding: '0 2px' });

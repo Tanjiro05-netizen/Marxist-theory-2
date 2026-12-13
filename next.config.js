@@ -49,6 +49,18 @@ const SUPABASE_IMAGE_HOST = (() => {
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  experimental: {
+    optimizePackageImports: [
+      'lucide-react',
+      'recharts',
+      'd3',
+      'framer-motion',
+      'three',
+      '@visx/hierarchy',
+      '@visx/scale',
+      '@visx/visx',
+    ],
+  },
   // Keep the live development compiler isolated from production builds.
   // Otherwise `next build` can replace assets that an active dev server is serving.
   // Browser tests also start a dev compiler; isolate it from the live preview.

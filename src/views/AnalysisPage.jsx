@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import ArticleComments from '../components/ArticleComments';
 import PrivateNotes from '../components/PrivateNotes';
-import ArticleAnalysis from '../components/ArticleAnalysis';
 import { supabase } from '../supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import { BookText, Loader, Search, List, Grid, BookOpen } from 'lucide-react';
@@ -9,6 +9,8 @@ import PageHeader from '../components/PageHeader';
 import { proseTheme } from '../styles/obsidianTheme.css.ts';
 import * as s from './AnalysisPage.css.ts';
 import { sanitizeRichHtml } from '../lib/sanitize-html.js';
+
+const ArticleAnalysis = dynamic(() => import('../components/ArticleAnalysis'), { ssr: false });
 
 const AnalysisPage = () => {
     const { user } = useAuth();

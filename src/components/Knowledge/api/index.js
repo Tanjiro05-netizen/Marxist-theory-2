@@ -75,7 +75,7 @@ class KnowledgeApiService {
         .from('knowledge_questions')
         .select(`
           *,
-          author:profiles(id, username, avatar_url, is_certified),
+          author:profiles!author_id(id, username, avatar_url, is_certified),
           topic:knowledge_topics(id, name, slug)
         `, { count: 'exact' })
         .eq('status', status)
@@ -124,7 +124,7 @@ class KnowledgeApiService {
         .from('knowledge_questions')
         .select(`
           *,
-          author:profiles(id, username, avatar_url, is_certified),
+          author:profiles!author_id(id, username, avatar_url, is_certified),
           topic:knowledge_topics(id, name, slug)
         `)
         .eq('id', questionId)
@@ -158,7 +158,7 @@ class KnowledgeApiService {
         })
         .select(`
           *,
-          author:profiles(id, username, avatar_url, is_certified),
+          author:profiles!author_id(id, username, avatar_url, is_certified),
           topic:knowledge_topics(id, name, slug)
         `)
         .single()
@@ -181,7 +181,7 @@ class KnowledgeApiService {
         .from('knowledge_answers')
         .select(`
           *,
-          author:profiles(id, username, avatar_url, is_certified)
+          author:profiles!author_id(id, username, avatar_url, is_certified)
         `)
         .eq('question_id', questionId)
         .eq('status', status)
@@ -209,7 +209,7 @@ class KnowledgeApiService {
         })
         .select(`
           *,
-          author:profiles(id, username, avatar_url, is_certified)
+          author:profiles!author_id(id, username, avatar_url, is_certified)
         `)
         .single()
       
@@ -344,7 +344,7 @@ class KnowledgeApiService {
         .from('knowledge_questions')
         .select(`
           *,
-          author:profiles(id, username, avatar_url, is_certified),
+          author:profiles!author_id(id, username, avatar_url, is_certified),
           topic:knowledge_topics(id, name, slug)
         `)
         .eq('status', 'pending')
@@ -364,7 +364,7 @@ class KnowledgeApiService {
         .from('knowledge_answers')
         .select(`
           *,
-          author:profiles(id, username, avatar_url, is_certified),
+          author:profiles!author_id(id, username, avatar_url, is_certified),
           question:knowledge_questions(id, title)
         `)
         .eq('status', 'pending')
@@ -567,7 +567,7 @@ class KnowledgeApiService {
           created_at,
           question:knowledge_questions(
             id, title, content, view_count, upvote_count, answer_count, created_at, is_answered,
-            author:profiles(id, username, avatar_url, is_certified),
+            author:profiles!author_id(id, username, avatar_url, is_certified),
             topic:knowledge_topics(id, name, slug)
           )
         `)
@@ -795,7 +795,7 @@ class KnowledgeApiService {
         .from('knowledge_questions')
         .select(`
           *,
-          author:profiles(id, username, avatar_url, is_certified),
+          author:profiles!author_id(id, username, avatar_url, is_certified),
           topic:knowledge_topics(id, name, slug)
         `, { count: 'exact' })
         .eq('status', 'approved')

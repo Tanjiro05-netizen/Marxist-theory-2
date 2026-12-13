@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname, useParams, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '../supabaseClient';
 import { useAuth } from '../context/AuthContext';
@@ -15,19 +16,21 @@ import NerRenderer from '../components/NerRenderer';
 import StudySidebar from '../components/Reader/StudySidebar';
 import * as s from './ArticleReaderPage.css.ts';
 import PassageFinder from '../components/Reader/PassageFinder';
-import ConceptMapPanel from '../components/Reader/ConceptMapPanel';
 import { extractPassages, buildPassageResults, buildConceptGraphData } from '../utils/readerInsights';
 import { Loader, Bookmark, MessageSquare, List, Check, Share2, Search, X, ChevronUp, ChevronDown, Download, BarChart3 } from 'lucide-react';
 import { vars, proseTheme } from '../styles/obsidianTheme.css.ts';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+
+const ConceptMapPanel = dynamic(() => import('../components/Reader/ConceptMapPanel'), {
+    ssr: false,
+});
 
 const ArticleReaderPage = () => {
-    const { slug } = useParams();
+    const { slug, articleId } = useParams();
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
     const { user } = useAuth();
+    const userId = user?.id;
     
     const [article, setArticle] = useState(null);
     const [entities, setEntities] = useState({ people: [], places: [], organizations: [] });
@@ -144,30 +147,34 @@ const ArticleReaderPage = () => {
         fetchGlossaryTerms();
     }, []);
 
+    useEffect(() => {
+        setEntities(derivedEntities);
+    }, [derivedEntities]);
+
     const fetchArticleAndHighlights = useCallback(async () => {
         setLoading(true);
         setError(null);
 
         try {
-            const { data: articleData, error: articleError } = await supabase
-                .from('theory_articles')
-                .select('*')
-                .eq('slug', slug)
-                .maybeSingle();
+            let query = supabase.from('theory_articles').select('*');
+            if (slug) {
+                query = query.eq('slug', slug);
+            } else if (articleId) {
+                query = query.eq('id', articleId);
+            } else {
+                throw new Error('Article not found. Please select an article from the Theory page.');
+            }
+            const { data: articleData, error: articleError } = await query.maybeSingle();
 
             if (articleError) throw articleError;
             if (!articleData) throw new Error('Article not found. Please select an article from the Theory page.');
 
-            console.log('Fetched article content:', articleData.content);
-
             setArticle(articleData);
 
-            setEntities(derivedEntities);
-
-            if (user && articleData && user.id !== 'dev-admin') {
+            if (userId && articleData && userId !== 'dev-admin') {
                 const { data: highlightsData, error: highlightsError } = await supabase
                     .from('user_article_highlights')
-                    .select('*').eq('user_id', user.id).eq('article_id', articleData.id)
+                    .select('*').eq('user_id', userId).eq('article_id', articleData.id)
                     .order('created_at', { ascending: true });
 
                 if (highlightsError) throw highlightsError;
@@ -175,7 +182,7 @@ const ArticleReaderPage = () => {
 
                 const { data: bookmarkData, error: bookmarkError } = await supabase
                     .from('user_article_bookmarks').select('*')
-                    .eq('user_id', user.id).eq('article_id', articleData.id)
+                    .eq('user_id', userId).eq('article_id', articleData.id)
                     .maybeSingle();
                 
                 if (bookmarkError) throw bookmarkError;
@@ -183,7 +190,7 @@ const ArticleReaderPage = () => {
 
                 const { data: progressData, error: progressError } = await supabase
                     .from('user_article_progress').select('progress_percentage')
-                    .eq('user_id', user.id).eq('article_id', articleData.id)
+                    .eq('user_id', userId).eq('article_id', articleData.id)
                     .maybeSingle();
                 if (progressError) {
                     console.error('Error fetching article progress:', progressError);
@@ -199,7 +206,7 @@ const ArticleReaderPage = () => {
         } finally {
             setLoading(false);
         }
-    }, [slug, user, derivedEntities]);
+    }, [slug, articleId, userId]);
 
     useEffect(() => {
         fetchArticleAndHighlights();
@@ -388,6 +395,10 @@ const ArticleReaderPage = () => {
         if (!contentRef.current || isGeneratingPdf) return;
         setIsGeneratingPdf(true);
         try {
+            const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
+                import('html2canvas'),
+                import('jspdf'),
+            ]);
             const canvas = await html2canvas(contentRef.current, {
                 scale: 2, backgroundColor: '#0b0d12', useCORS: true,
                 onclone: (doc) => { doc.querySelectorAll('.no-pdf').forEach(el => el.style.display = 'none'); }

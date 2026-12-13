@@ -1,7 +1,9 @@
-import React from 'react';
-import Link from 'next/link';
+'use client';
 
-class ErrorBoundary extends React.Component {
+import React from 'react';
+import { usePathname } from 'next/navigation';
+
+class ErrorBoundaryInner extends React.Component {
   constructor(props) {
     super(props);
     this.state = { hasError: false, error: null };
@@ -9,6 +11,12 @@ class ErrorBoundary extends React.Component {
 
   static getDerivedStateFromError(error) {
     return { hasError: true, error };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null });
+    }
   }
 
   componentDidCatch(error, errorInfo) {
@@ -45,6 +53,11 @@ class ErrorBoundary extends React.Component {
 
     return this.props.children;
   }
+}
+
+function ErrorBoundary({ children }) {
+  const pathname = usePathname();
+  return <ErrorBoundaryInner resetKey={pathname}>{children}</ErrorBoundaryInner>;
 }
 
 export default ErrorBoundary;

@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
+import { forceX, forceY } from 'd3';
 
 const ForceGraph2D = dynamic(() => import('react-force-graph-2d'), { ssr: false });
 
@@ -37,13 +38,13 @@ const ConceptMapPanel = ({ graphData, onNodeClick }) => {
 
   useEffect(() => {
     const fg = fgRef.current;
-    if (!fg) return;
-    fg.d3Force('charge').strength(-220);
-    fg.d3Force('link').distance(80);
+    if (!fg || typeof fg.d3Force !== 'function') return;
+    fg.d3Force('charge')?.strength?.(-220);
+    fg.d3Force('link')?.distance?.(80);
     fg.d3Force('center', null);
-    fg.d3Force('x', require('d3-force').forceX(0).strength(0.05));
-    fg.d3Force('y', require('d3-force').forceY(0).strength(0.05));
-  });
+    fg.d3Force('x', forceX(0).strength(0.05));
+    fg.d3Force('y', forceY(0).strength(0.05));
+  }, [safeGraphData, dimensions.width, dimensions.height]);
 
   const handleEngineStop = useCallback(() => {
     if (fgRef.current) {

@@ -2,48 +2,95 @@ import React, { useState, useEffect } from 'react';
 
 import { Clock, Network, BookCopy, GitFork, Book, Globe } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import Timeline from '../components/Timeline';
-import ConceptMapper from '../components/AIFeatures/ConceptMapper';
-import Bibliography from '../components/AIFeatures/Bibliography';
-import CrossReferences from '../components/AIFeatures/CrossReferences';
-import MarxistGlossary from '../components/AIFeatures/MarxistGlossary';
 import PageHeader from '../components/PageHeader';
 import * as s from './DirectoryPage.css.ts';
 
+const makeToolLoader = (title, text) => {
+    const ToolLoading = () => (
+        <div className={s.placeholder}>
+            <h2 className={s.placeholderTitle}>{title}</h2>
+            <p className={s.placeholderText}>{text}</p>
+        </div>
+    );
+    return ToolLoading;
+};
+
+const Timeline = dynamic(() => import('../components/Timeline'), {
+    ssr: false,
+    loading: makeToolLoader('Loading Timeline…', 'Fetching historical events.'),
+});
+
+const ConceptMapper = dynamic(() => import('../components/AIFeatures/ConceptMapper'), {
+    ssr: false,
+    loading: makeToolLoader('Loading Concept Map…', 'Preparing interactive concept graph.'),
+});
+
+const Bibliography = dynamic(() => import('../components/AIFeatures/Bibliography'), {
+    ssr: false,
+    loading: makeToolLoader('Loading Bibliography…', 'Opening cross-source search.'),
+});
+
+const CrossReferences = dynamic(() => import('../components/AIFeatures/CrossReferences'), {
+    ssr: false,
+    loading: makeToolLoader('Loading Cross-References…', 'Preparing textual references.'),
+});
+
+const MarxistGlossary = dynamic(() => import('../components/AIFeatures/MarxistGlossary'), {
+    ssr: false,
+    loading: makeToolLoader('Loading Glossary…', 'Fetching Marxist definitions.'),
+});
+
 const RealisticGlobe = dynamic(() => import('../components/Globe/RealisticGlobe'), {
     ssr: false,
-    loading: () => (
-        <div className={s.placeholder}>
-            <h2 className={s.placeholderTitle}>Loading Globe…</h2>
-            <p className={s.placeholderText}>Preparing 3D Earth visualization.</p>
-        </div>
-    ),
+    loading: makeToolLoader('Loading Globe…', 'Preparing 3D Earth visualization.'),
 });
 
 const VALID_TABS = ['concepts', 'bibliography', 'references', 'glossary', 'timeline', 'globe'];
 
-const DirectoryPage = () => {
-    const [hash, setHash] = useState('');
-    const [activeTab, setActiveTab] = useState(() => {
-        if (typeof window === 'undefined') return null;
-        const initialHash = window.location.hash.replace('#', '');
-        if (VALID_TABS.includes(initialHash)) return initialHash;
-        return null;
-    });
+class ToolErrorBoundary extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { hasError: false };
+    }
 
-    useEffect(() => {
-        const updateHash = () => setHash(window.location.hash.replace('#', ''));
+    static getDerivedStateFromError() {
+        return { hasError: true };
+    }
 
-        updateHash();
-        window.addEventListener('hashchange', updateHash);
-        return () => window.removeEventListener('hashchange', updateHash);
-    }, []);
+    componentDidCatch(error, errorInfo) {
+        console.error('Directory tool failed to render:', error, errorInfo);
+    }
 
-    useEffect(() => {
-        if (VALID_TABS.includes(hash)) {
-            setActiveTab(hash);
+    render() {
+        if (this.state.hasError) {
+            return (
+                <div className={s.placeholder}>
+                    <h2 className={s.placeholderTitle}>This tool could not be displayed</h2>
+                    <p className={s.placeholderText}>
+                        Try switching to another tool or reloading the page.
+                    </p>
+                </div>
+            );
         }
-    }, [hash]);
+        return this.props.children;
+    }
+}
+
+const DirectoryPage = () => {
+    const [activeTab, setActiveTab] = useState(null);
+
+    useEffect(() => {
+        const syncFromHash = () => {
+            const nextHash = window.location.hash.replace('#', '');
+            if (VALID_TABS.includes(nextHash)) {
+                setActiveTab(nextHash);
+            }
+        };
+
+        syncFromHash();
+        window.addEventListener('hashchange', syncFromHash);
+        return () => window.removeEventListener('hashchange', syncFromHash);
+    }, []);
 
     const tools = [
         { id: 'concepts', name: 'Concept Mapping', icon: Network, description: 'Visualize connections between key Marxist concepts.' },
@@ -64,7 +111,7 @@ const DirectoryPage = () => {
                     title="Research Directory"
                     note="Browse and connect with other members of the platform."
                 />
-                
+
                 <div className={s.layout}>
                     <div className={s.sidebar}>
                         {tools.map((tool) => (
@@ -85,7 +132,7 @@ const DirectoryPage = () => {
                                 <div className={`${s.toolAccent} ${activeTab === tool.id ? s.toolAccentActive : ''}`} />
                             </button>
                         ))}
-                        
+
                         <button
                             onClick={toggleTimeline}
                             className={`${s.timelineBtn} ${activeTab === 'timeline' ? s.timelineBtnActive : ''}`}
@@ -104,24 +151,26 @@ const DirectoryPage = () => {
                     </div>
 
                     <div className={s.contentArea}>
-                        {activeTab === 'timeline' ? (
-                            <Timeline />
-                        ) : activeTab === 'globe' ? (
-                            <RealisticGlobe />
-                        ) : activeTab === 'concepts' ? (
-                            <ConceptMapper />
-                        ) : activeTab === 'bibliography' ? (
-                            <Bibliography />
-                        ) : activeTab === 'references' ? (
-                            <CrossReferences />
-                        ) : activeTab === 'glossary' ? (
-                            <MarxistGlossary />
-                        ) : (
-                            <div className={s.placeholder}>
-                                <h2 className={s.placeholderTitle}>Select a Tool</h2>
-                                <p className={s.placeholderText}>Choose a research tool from the left to get started.</p>
-                            </div>
-                        )}
+                        <ToolErrorBoundary key={activeTab || 'none'}>
+                            {activeTab === 'timeline' ? (
+                                <Timeline />
+                            ) : activeTab === 'globe' ? (
+                                <RealisticGlobe />
+                            ) : activeTab === 'concepts' ? (
+                                <ConceptMapper />
+                            ) : activeTab === 'bibliography' ? (
+                                <Bibliography />
+                            ) : activeTab === 'references' ? (
+                                <CrossReferences />
+                            ) : activeTab === 'glossary' ? (
+                                <MarxistGlossary />
+                            ) : (
+                                <div className={s.placeholder}>
+                                    <h2 className={s.placeholderTitle}>Select a Tool</h2>
+                                    <p className={s.placeholderText}>Choose a research tool from the left to get started.</p>
+                                </div>
+                            )}
+                        </ToolErrorBoundary>
                     </div>
                 </div>
             </main>

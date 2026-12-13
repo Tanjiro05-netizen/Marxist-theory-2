@@ -169,6 +169,9 @@ export const AuthProvider = ({ children, initialUser = null, initialProfile = nu
 
     const syncSession = useCallback(async ({ refresh = false, clearOnFailure = true } = {}) => {
         if (hasLocalDevAuth()) {
+            // Yield one microtask so streamed Suspense boundaries finish
+            // hydrating against initialAuth before flipping to dev-admin.
+            await Promise.resolve();
             applyLocalDevAuth();
             return;
         }
@@ -257,8 +260,10 @@ export const AuthProvider = ({ children, initialUser = null, initialProfile = nu
         };
     }, [applyLocalDevAuth, fetchProfile, syncSession]);
 
+    const isDevAdminSession = user?.id === DEV_ADMIN_USER.id;
+
     const isAdmin = () => {
-        if (hasLocalDevAuth()) {
+        if (isDevAdminSession) {
             return true;
         }
         return isAdminProfile(profile) || isAdminUser(user);
@@ -269,14 +274,14 @@ export const AuthProvider = ({ children, initialUser = null, initialProfile = nu
     };
 
     const canManagePolitics = () => {
-        if (hasLocalDevAuth()) {
+        if (isDevAdminSession) {
             return true;
         }
         return canProfileManagePolitics(profile) || isAdminUser(user);
     };
 
     const canManageStudy = () => {
-        if (hasLocalDevAuth()) {
+        if (isDevAdminSession) {
             return true;
         }
         return canProfileManageStudy(profile) || isAdminUser(user);

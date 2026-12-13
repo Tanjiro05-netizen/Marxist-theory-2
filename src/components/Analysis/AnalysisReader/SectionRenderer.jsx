@@ -94,7 +94,7 @@ const SectionRenderer = forwardRef(({
                     prose-blockquote:py-2 prose-blockquote:px-4
                     prose-li:marker:text-red-500
                     prose-a:text-red-400 prose-a:no-underline hover:prose-a:underline
-                "
+                `}
                 dangerouslySetInnerHTML={{ __html: annotatedHtml }}
             />
 
