@@ -39,8 +39,60 @@ function extractWikiTitle(url) {
         const u = new URL(url);
         const path = u.pathname;
         const match = path.match(/\/wiki\/(.+)/);
-        return match ? decodeURIComponent(match[1]) : null;
+        if (!match) return null;
+        return decodeURIComponent(match[1]).split('#')[0];
     } catch { return null; }
+}
+
+const wikiThumbCache = new Map(); // rawTitle -> url | null
+
+async function fetchWikiThumbBatch(rawTitles) {
+    const out = new Map();
+    const missing = [...new Set(rawTitles.filter((t) => t && !wikiThumbCache.has(t)))];
+
+    const CHUNK = 45;
+    await Promise.all(
+        Array.from({ length: Math.ceil(missing.length / CHUNK) }, (_, idx) => {
+            const slice = missing.slice(idx * CHUNK, (idx + 1) * CHUNK);
+            const apiUrl =
+                'https://en.wikipedia.org/w/api.php?action=query&prop=pageimages&pithumbsize=640&redirects=1&format=json&origin=*&titles=' +
+                encodeURIComponent(slice.join('|'));
+
+            return fetch(apiUrl)
+                .then((res) => (res.ok ? res.json() : null))
+                .then((json) => {
+                    const query = json?.query;
+                    if (!query) return;
+
+                    const normMap = new Map();
+                    for (const n of query.normalized || []) normMap.set(n.from, n.to);
+
+                    const redirMap = new Map();
+                    for (const r of query.redirects || []) redirMap.set(r.from, r.to);
+
+                    const thumbByTitle = new Map();
+                    for (const page of Object.values(query.pages || {})) {
+                        if (page?.title && page?.thumbnail?.source) {
+                            thumbByTitle.set(page.title, page.thumbnail.source);
+                        }
+                    }
+
+                    for (const raw of slice) {
+                        const normalized = normMap.get(raw) || raw;
+                        const finalTitle = redirMap.get(normalized) || normalized;
+                        wikiThumbCache.set(raw, thumbByTitle.get(finalTitle) || null);
+                    }
+                })
+                .catch(() => {
+                    /* network error: leave uncached so a retry can succeed */
+                });
+        })
+    );
+
+    for (const t of rawTitles) {
+        if (wikiThumbCache.has(t)) out.set(t, wikiThumbCache.get(t));
+    }
+    return out;
 }
 
 const Timeline = () => {
@@ -51,24 +103,25 @@ const Timeline = () => {
     const [filter, setFilter] = useState('all');
     const [isScrolled, setIsScrolled] = useState(false);
     const [thumbs, setThumbs] = useState({});
+    const [thumbsReady, setThumbsReady] = useState(false);
+    const [failedUrls, setFailedUrls] = useState(() => new Set());
     const [modalEvent, setModalEvent] = useState(null);
     const [glossaryMatches, setGlossaryMatches] = useState([]);
+
+    const markImageFailed = useCallback((url) => {
+        if (!url) return;
+        setFailedUrls((prev) => {
+            if (prev.has(url)) return prev;
+            const next = new Set(prev);
+            next.add(url);
+            return next;
+        });
+    }, []);
 
     useEffect(() => {
         const handleScroll = () => setIsScrolled(window.scrollY > 100);
         window.addEventListener('scroll', handleScroll);
         return () => window.removeEventListener('scroll', handleScroll);
-    }, []);
-
-    const resolveThumb = useCallback(async (title) => {
-        try {
-            const res = await fetch(
-                `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`
-            );
-            if (!res.ok) return null;
-            const json = await res.json();
-            return json.thumbnail?.source || json.originalimage?.source || null;
-        } catch { return null; }
     }, []);
 
     useEffect(() => {
@@ -94,30 +147,48 @@ const Timeline = () => {
     useEffect(() => {
         if (!events.length) return;
         let cancelled = false;
-        async function fetchThumbs() {
-            const batch = {};
-            const queue = events.filter(e => e.wikipedia_url && !thumbs[e.id]);
-            const BATCH_SIZE = 6;
-            for (let i = 0; i < queue.length; i += BATCH_SIZE) {
-                const chunk = queue.slice(i, i + BATCH_SIZE);
-                const results = await Promise.all(
-                    chunk.map(async (ev) => {
-                        const title = extractWikiTitle(ev.wikipedia_url);
-                        if (!title) return [ev.id, null];
-                        const src = await resolveThumb(title);
-                        return [ev.id, src];
-                    })
-                );
-                if (cancelled) return;
-                for (const [id, src] of results) {
-                    if (src) batch[id] = src;
-                }
-                setThumbs(prev => ({ ...prev, ...batch }));
+
+        const entries = events
+            .map((ev) => [ev.id, extractWikiTitle(ev.wikipedia_url)])
+            .filter(([, title]) => Boolean(title));
+
+        if (!entries.length) {
+            setThumbsReady(true);
+            return;
+        }
+
+        // Apply any already-cached thumbs synchronously
+        const cachedHits = {};
+        let hasUncached = false;
+        for (const [id, title] of entries) {
+            if (wikiThumbCache.has(title)) {
+                const src = wikiThumbCache.get(title);
+                if (src) cachedHits[id] = src;
+            } else {
+                hasUncached = true;
             }
         }
-        fetchThumbs();
+        if (Object.keys(cachedHits).length) {
+            setThumbs((prev) => ({ ...prev, ...cachedHits }));
+        }
+        if (!hasUncached) {
+            setThumbsReady(true);
+            return;
+        }
+
+        fetchWikiThumbBatch(entries.map(([, title]) => title)).then((resolved) => {
+            if (cancelled) return;
+            const nextThumbs = {};
+            for (const [id, title] of entries) {
+                const src = resolved.get(title);
+                if (src) nextThumbs[id] = src;
+            }
+            setThumbs((prev) => ({ ...prev, ...nextThumbs }));
+            setThumbsReady(true);
+        });
+
         return () => { cancelled = true; };
-    }, [events, resolveThumb]);
+    }, [events]);
 
     // Fetch glossary matches when modal opens
     useEffect(() => {
@@ -207,7 +278,10 @@ const Timeline = () => {
                     const isActive = activeEvent === event.id;
                     const isExpanded = expandedEvent === event.id;
                     const isCritical = event.importance === 'critical';
-                    const thumb = thumbs[event.id] || event.image_url;
+                    const wikiThumb = thumbs[event.id];
+                    const candidateThumb =
+                        wikiThumb || ((thumbsReady || !event.wikipedia_url) ? event.image_url : null);
+                    const thumb = candidateThumb && !failedUrls.has(candidateThumb) ? candidateThumb : null;
 
                     return (
                         <article
@@ -260,15 +334,13 @@ const Timeline = () => {
                                 {thumb && (
                                     <div className={s.eventImage}>
                                         <img
+                                            key={thumb}
                                             src={thumb}
                                             alt={event.title}
                                             className={s.eventImg}
                                             loading="lazy"
-                                            onError={(e) => {
-                                                if (e.currentTarget.parentElement) {
-                                                    e.currentTarget.parentElement.style.display = 'none';
-                                                }
-                                            }}
+                                            referrerPolicy="no-referrer"
+                                            onError={() => markImageFailed(thumb)}
                                         />
                                     </div>
                                 )}
@@ -302,14 +374,22 @@ const Timeline = () => {
                             <X size={18} />
                         </button>
 
-                        {(thumbs[modalEvent.id] || modalEvent.image_url) && (
-                            <img
-                                src={thumbs[modalEvent.id] || modalEvent.image_url}
-                                alt={modalEvent.title}
-                                className={s.modalHero}
-                                onError={(e) => { e.target.style.display = 'none'; }}
-                            />
-                        )}
+                        {(() => {
+                            const modalSrc =
+                                thumbs[modalEvent.id] ||
+                                ((thumbsReady || !modalEvent.wikipedia_url) ? modalEvent.image_url : null);
+                            if (!modalSrc || failedUrls.has(modalSrc)) return null;
+                            return (
+                                <img
+                                    key={modalSrc}
+                                    src={modalSrc}
+                                    alt={modalEvent.title}
+                                    className={s.modalHero}
+                                    referrerPolicy="no-referrer"
+                                    onError={() => markImageFailed(modalSrc)}
+                                />
+                            );
+                        })()}
 
                         <div className={s.modalCategory}>
                             {CATEGORY_LABELS[modalEvent.category] || modalEvent.category}
