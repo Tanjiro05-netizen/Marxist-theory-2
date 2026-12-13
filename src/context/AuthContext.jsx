@@ -128,6 +128,7 @@ export const AuthProvider = ({ children, initialUser = null, initialProfile = nu
     const applyLocalDevAuth = useCallback(() => {
         setUser(DEV_ADMIN_USER);
         setProfile(DEV_ADMIN_PROFILE);
+        setProfileReady(true);
         setLoading(false);
     }, []);
 
@@ -222,6 +223,7 @@ export const AuthProvider = ({ children, initialUser = null, initialProfile = nu
                 }, 0);
             } else {
                 setProfile(null);
+                setProfileReady(true);
             }
             setLoading(false);
         });

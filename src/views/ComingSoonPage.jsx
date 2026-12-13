@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Lock, BookMarked, GraduationCap, FlaskConical, LineChart, Users, MessageSquare, HelpCircle, Newspaper } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import { useAuth } from '../context/AuthContext';
 
 /* recharts is code-split: the coming-soon screen must not ship a chart
    library. Markup lives, unchanged, in ComingSoonTeaser. */
@@ -15,23 +16,31 @@ import * as s from './ComingSoonPage.css.ts';
 
 /* Titles/descriptions resolve through i18n at render time. */
 const FEATURE_CONFIG = {
-    theory: { icon: BookMarked, titleKey: 'comingSoon.theoryTitle', descKey: 'comingSoon.theoryDesc' },
-    study: { icon: GraduationCap, titleKey: 'comingSoon.studyTitle', descKey: 'comingSoon.studyDesc' },
-    'science-tech': { icon: FlaskConical, titleKey: 'comingSoon.scienceTechTitle', descKey: 'comingSoon.scienceTechDesc' },
-    visualizations: { icon: LineChart, titleKey: 'comingSoon.vizTitle', descKey: 'comingSoon.vizDesc' },
-    directory: { icon: Users, titleKey: 'comingSoon.directoryTitle', descKey: null },
-    forum: { icon: MessageSquare, titleKey: 'comingSoon.forumTitle', descKey: 'comingSoon.forumDesc' },
-    knowledge: { icon: HelpCircle, titleKey: 'comingSoon.knowledgeTitle', descKey: 'comingSoon.knowledgeDesc' },
-    politics: { icon: Newspaper, titleKey: 'comingSoon.politicsTitle', descKey: 'comingSoon.politicsDesc' },
+    theory: { icon: BookMarked, titleKey: 'comingSoon.theoryTitle', descKey: 'comingSoon.theoryDesc', path: '/theory' },
+    study: { icon: GraduationCap, titleKey: 'comingSoon.studyTitle', descKey: 'comingSoon.studyDesc', path: '/study' },
+    'science-tech': { icon: FlaskConical, titleKey: 'comingSoon.scienceTechTitle', descKey: 'comingSoon.scienceTechDesc', path: '/science-tech' },
+    visualizations: { icon: LineChart, titleKey: 'comingSoon.vizTitle', descKey: 'comingSoon.vizDesc', path: '/visualizations' },
+    directory: { icon: Users, titleKey: 'comingSoon.directoryTitle', descKey: null, path: '/directory' },
+    forum: { icon: MessageSquare, titleKey: 'comingSoon.forumTitle', descKey: 'comingSoon.forumDesc', path: '/feed/boards' },
+    knowledge: { icon: HelpCircle, titleKey: 'comingSoon.knowledgeTitle', descKey: 'comingSoon.knowledgeDesc', path: '/knowledge' },
+    politics: { icon: Newspaper, titleKey: 'comingSoon.politicsTitle', descKey: 'comingSoon.politicsDesc', path: '/politics' },
 };
 
 const ComingSoonPage = () => {
     const router = useRouter();
     const { t } = useTranslation();
     const searchParams = useSearchParams();
+    const { isAdmin } = useAuth();
     const featureKey = searchParams.get('feature');
     const feature = FEATURE_CONFIG[featureKey];
     const FeatureIcon = feature?.icon;
+    const adminUser = isAdmin();
+
+    useEffect(() => {
+        if (adminUser && feature?.path) {
+            router.replace(feature.path);
+        }
+    }, [adminUser, feature?.path, router]);
 
     return (
         <div className={s.page}>

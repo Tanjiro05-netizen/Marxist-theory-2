@@ -60,6 +60,20 @@ describe('AdminRoute', () => {
         expect(screen.getByText('Admin Content')).toBeInTheDocument();
     });
 
+    test('waits for profile hydration before redirecting a signed-in user', () => {
+        mockUseAuth.mockReturnValue({
+            user: { id: 'admin-user' },
+            loading: false,
+            profileReady: false,
+            isAdmin: jest.fn(() => false),
+        });
+
+        renderRoute();
+
+        expect(screen.getByText('Checking permissions...')).toBeInTheDocument();
+        expect(screen.queryByTestId('navigate')).not.toBeInTheDocument();
+    });
+
     test('redirects non-admin users after loading resolves', () => {
         mockUseAuth.mockReturnValue({
             user: { id: 'standard-user' },

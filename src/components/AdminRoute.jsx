@@ -3,9 +3,11 @@ import RedirectTo from './RedirectTo.jsx';
 import { useAuth } from '../context/AuthContext';
 
 const AdminRoute = ({ children }) => {
-    const { user, loading, isAdmin } = useAuth();
+    const { user, loading, profileReady, isAdmin } = useAuth();
+    const adminAllowed = isAdmin();
+    const waitingForProfile = Boolean(user) && profileReady === false && !adminAllowed;
 
-    if (loading) {
+    if (loading || waitingForProfile) {
         return (
             <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center">
                 <div className="flex flex-col items-center gap-3">
@@ -20,7 +22,7 @@ const AdminRoute = ({ children }) => {
         return <RedirectTo href="/login" replace />;
     }
     
-    if (!isAdmin()) {
+    if (!adminAllowed) {
         return <RedirectTo href="/coming-soon" replace />;
     }
 

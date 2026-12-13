@@ -134,37 +134,6 @@ const nextConfig = {
 
     if (!dev) {
       config.cache = false;
-
-      // Member-facing sections that are intentionally hidden in production.
-      // Their page files are swapped with a dummy component that redirects to /coming-soon.
-      const blockedFolders = [
-        'theory',
-        'analysis',
-        'politics',
-        ...(process.env.SUBMISSIONS_ENABLED === 'true' ? [] : ['submit']),
-        'article',
-        'profile',
-        'directory',
-        'glossary',
-        'study',
-        'visualizations',
-        'forum',
-        'knowledge',
-      ];
-
-      // Route groups like src/app/(app)/theory/page.jsx must still match:
-      // allow an optional group segment after app/. Parens are matched via
-      // character classes to avoid backslash-escaping pitfalls.
-      const blockedPattern = new RegExp(
-        `src[\\\\/]app[\\\\/](?:[(][^)]+[)][\\\\/])?(?:${blockedFolders.join('|')})[\\\\/].*page\\.(jsx|js)$`
-      );
-
-      config.plugins.push(
-        new webpack.NormalModuleReplacementPlugin(
-          blockedPattern,
-          require.resolve('./src/components/DummyComingSoon.jsx')
-        )
-      );
     }
 
     return config;

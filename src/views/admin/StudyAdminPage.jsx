@@ -73,7 +73,7 @@ const emptyMilestone = {
 
 const StudyAdminPage = () => {
     const router = useRouter();
-    const { canManageStudy } = useAuth();
+    const { canManageStudy, loading: authLoading, profileReady } = useAuth();
     const canEdit = canManageStudy();
 
     const [activeTab, setActiveTab] = useState('resources');
@@ -93,10 +93,11 @@ const StudyAdminPage = () => {
     const [conceptForm, setConceptForm] = useState(emptyConcept);
     const [milestoneForm, setMilestoneForm] = useState(emptyMilestone);
     useEffect(() => {
+        if (authLoading || profileReady === false) return;
         if (!canEdit) {
             router.replace('/coming-soon');
         }
-    }, [canEdit, router]);
+    }, [authLoading, profileReady, canEdit, router]);
 
     useEffect(() => {
         const fetchAll = async () => {

@@ -3,9 +3,15 @@ import RedirectTo from './RedirectTo.jsx';
 import { useAuth } from '../context/AuthContext';
 
 const RoleRoute = ({ children, allowedEditorialRoles = [], allowAdmin = true }) => {
-    const { user, loading, isAdmin, hasEditorialRole } = useAuth();
+    const { user, loading, profileReady, isAdmin, hasEditorialRole } = useAuth();
 
-    if (loading) {
+    const isAllowedByAdmin = allowAdmin && isAdmin();
+    const isAllowedByRole =
+        Array.isArray(allowedEditorialRoles) &&
+        allowedEditorialRoles.some((roleName) => hasEditorialRole(roleName));
+    const waitingForProfile = Boolean(user) && profileReady === false && !isAllowedByAdmin && !isAllowedByRole;
+
+    if (loading || waitingForProfile) {
         return (
             <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center">
                 <div className="flex flex-col items-center gap-3">
@@ -19,11 +25,6 @@ const RoleRoute = ({ children, allowedEditorialRoles = [], allowAdmin = true }) 
     if (!user) {
         return <RedirectTo href="/login" replace />;
     }
-
-    const isAllowedByAdmin = allowAdmin && isAdmin();
-    const isAllowedByRole =
-        Array.isArray(allowedEditorialRoles) &&
-        allowedEditorialRoles.some((roleName) => hasEditorialRole(roleName));
 
     if (!isAllowedByAdmin && !isAllowedByRole) {
         return <RedirectTo href="/coming-soon" replace />;

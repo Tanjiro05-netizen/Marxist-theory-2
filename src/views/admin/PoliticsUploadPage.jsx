@@ -232,7 +232,7 @@ const getDispatchStatusMeta = (article) => {
 
 const PoliticsUploadPage = () => {
     const router = useRouter();
-    const { user, canManagePolitics } = useAuth();
+    const { user, canManagePolitics, loading: authLoading, profileReady } = useAuth();
     const canEditPolitics = canManagePolitics();
 
     const [formData, setFormData] = useState(emptyForm);
@@ -303,11 +303,11 @@ const PoliticsUploadPage = () => {
         new Date(normalizedPublishedAt).getTime() > Date.now();
 
     useEffect(() => {
-        if (canEditPolitics) {
+        if (authLoading || profileReady === false || canEditPolitics) {
             return;
         }
         router.replace('/coming-soon');
-    }, [canEditPolitics, router]);
+    }, [authLoading, profileReady, canEditPolitics, router]);
 
     useEffect(() => {
         if (slugTouched) return;
