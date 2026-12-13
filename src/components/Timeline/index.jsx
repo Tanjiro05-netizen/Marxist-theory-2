@@ -252,7 +252,7 @@ const Timeline = () => {
                                 <p className={s.desc}>{event.description}</p>
 
                                 {isExpanded && event.detailed_description && (
-                                    <p className={s.desc} style={{ color: vars_colorSoft }}>
+                                    <p className={s.descDetailed}>
                                         {event.detailed_description}
                                     </p>
                                 )}
@@ -264,18 +264,19 @@ const Timeline = () => {
                                             alt={event.title}
                                             className={s.eventImg}
                                             loading="lazy"
-                                            onError={(e) => { e.target.style.display = 'none'; }}
+                                            onError={(e) => {
+                                                if (e.currentTarget.parentElement) {
+                                                    e.currentTarget.parentElement.style.display = 'none';
+                                                }
+                                            }}
                                         />
                                     </div>
                                 )}
 
-                                {(event.location || (event.related_people && event.related_people.length > 0)) && (
+                                {event.location && (
                                     <div className={s.metaLine}>
-                                        {event.location && (
-                                            <span>
-                                                <MapPin size={11} style={{ verticalAlign: '-1px' }} /> {event.location}
-                                            </span>
-                                        )}
+                                        <MapPin size={11} style={{ flexShrink: 0 }} />
+                                        <span>{event.location}</span>
                                     </div>
                                 )}
 
@@ -380,7 +381,5 @@ const Timeline = () => {
         </div>
     );
 };
-
-const vars_colorSoft = '#c9c5b8';
 
 export default Timeline;

@@ -4,27 +4,47 @@ import { vars } from '../../styles/obsidianTheme.css.ts';
 /* ── root ── */
 export const root = style({
   position: 'relative',
-  padding: `0 ${vars.space.md}`,
+  padding: 0,
   '@media': {
-    'screen and (min-width: 768px)': { padding: `0 ${vars.space.xl}` },
+    'screen and (min-width: 768px)': { padding: `0 ${vars.space.lg}` },
   },
 });
 
-/* ── filter bar — underline text tabs ── */
+/* ── filter bar — underline text tabs, horizontally scrollable on mobile ── */
 export const filterBar = style({
   position: 'sticky',
-  top: vars.space.md,
+  top: '48px',
   zIndex: 20,
-  marginBottom: vars.space.xl,
+  marginBottom: vars.space.lg,
   background: vars.color.background,
   borderBottom: `1px solid ${vars.color.borderStrong}`,
+  '@media': {
+    'screen and (min-width: 768px)': {
+      marginBottom: vars.space.xl,
+    },
+  },
 });
 
 export const filterInner = style({
   display: 'flex',
-  flexWrap: 'wrap',
-  gap: `${vars.space.lg} ${vars.space.md}`,
-  padding: `${vars.space.sm} 0`,
+  flexWrap: 'nowrap',
+  overflowX: 'auto',
+  WebkitOverflowScrolling: 'touch',
+  scrollbarWidth: 'none',
+  gap: '18px',
+  padding: `${vars.space.sm} 2px`,
+  selectors: {
+    '&::-webkit-scrollbar': {
+      display: 'none',
+    },
+  },
+  '@media': {
+    'screen and (min-width: 900px)': {
+      flexWrap: 'wrap',
+      overflowX: 'visible',
+      gap: `${vars.space.sm} ${vars.space.lg}`,
+    },
+  },
 });
 
 const tabUnderline = {
@@ -42,13 +62,18 @@ const tabUnderline = {
 
 export const filterBtn = style({
   position: 'relative',
+  flexShrink: 0,
+  whiteSpace: 'nowrap',
   background: 'transparent',
   border: 'none',
-  padding: `${vars.space.xs} 1px`,
+  padding: `${vars.space.xs} 2px`,
+  minHeight: '34px',
+  display: 'inline-flex',
+  alignItems: 'center',
   fontFamily: vars.font.label,
   fontSize: '10px',
   fontWeight: 500,
-  letterSpacing: '0.22em',
+  letterSpacing: '0.2em',
   textTransform: 'uppercase',
   color: vars.color.textMuted,
   cursor: 'pointer',
@@ -67,11 +92,11 @@ export const filterBtnActive = style({
   },
 });
 
-/* ── scroll-to-top — a square hairline button ── */
+/* ── scroll-to-top — square hairline button stacked above the MarxBot FAB ── */
 export const scrollBtn = style({
   position: 'fixed',
   right: vars.space.lg,
-  bottom: vars.space.xl,
+  bottom: '78px',
   zIndex: 30,
   width: '42px',
   height: '42px',
@@ -89,6 +114,12 @@ export const scrollBtn = style({
       borderColor: vars.color.accentHover,
     },
   },
+  '@media': {
+    'screen and (max-width: 768px)': {
+      right: 'max(12px, env(safe-area-inset-right))',
+      bottom: 'calc(max(16px, env(safe-area-inset-bottom)) + 56px)',
+    },
+  },
 });
 
 export const scrollBtnVisible = style({ opacity: 1, pointerEvents: 'auto' });
@@ -104,16 +135,18 @@ export const timeline = style({
 export const event = style({
   position: 'relative',
   display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1fr) 140px minmax(0, 2.2fr)',
-  gap: vars.space.lg,
+  gridTemplateColumns: '124px 20px minmax(0, 1fr)',
+  columnGap: '20px',
+  rowGap: vars.space.xs,
   padding: `${vars.space.lg} 0`,
-  borderBottom: `1px solid ${vars.color.lineSoft}`,
+  borderBottom: `1px solid ${vars.color.border}`,
   selectors: {
     '&:last-child': { borderBottom: 'none' },
     '&::before': {
       content: '""',
       position: 'absolute',
-      left: '150px',
+      /* 124px date col + 20px gap + 10px center of 20px node col */
+      left: '154px',
       top: 0,
       bottom: 0,
       width: '1px',
@@ -122,11 +155,14 @@ export const event = style({
   },
   '@media': {
     'screen and (max-width: 760px)': {
-      gridTemplateColumns: '72px minmax(0, 1fr)',
-      gap: vars.space.md,
+      gridTemplateColumns: '20px minmax(0, 1fr)',
+      columnGap: '14px',
+      rowGap: '6px',
+      padding: '18px 0',
       selectors: {
         '&::before': {
-          left: '84px',
+          /* dead center of 20px left spine column */
+          left: '9.5px',
         },
       },
     },
@@ -145,6 +181,13 @@ export const node = style({
   alignItems: 'flex-start',
   justifyContent: 'center',
   paddingTop: '10px',
+  '@media': {
+    'screen and (max-width: 760px)': {
+      gridColumn: '1',
+      gridRow: '1 / span 2',
+      paddingTop: '8px',
+    },
+  },
 });
 
 export const nodeDot = style({
@@ -160,7 +203,7 @@ export const nodeDotActive = style({
   background: vars.color.accent,
 });
 
-/* The date column — big serif year over a tracked label */
+/* The date column — big serif year over a tracked label; inline row on mobile */
 export const when = style({
   display: 'flex',
   flexDirection: 'column',
@@ -168,6 +211,20 @@ export const when = style({
   gap: '6px',
   textAlign: 'right',
   paddingRight: vars.space.xs,
+  minWidth: 0,
+  '@media': {
+    'screen and (max-width: 760px)': {
+      gridColumn: '2',
+      gridRow: '1',
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'baseline',
+      justifyContent: 'flex-start',
+      textAlign: 'left',
+      paddingRight: 0,
+      gap: '4px 10px',
+    },
+  },
 });
 
 export const year = style({
@@ -178,6 +235,11 @@ export const year = style({
   letterSpacing: '0.02em',
   color: vars.color.text,
   fontVariantNumeric: 'tabular-nums',
+  '@media': {
+    'screen and (max-width: 760px)': {
+      fontSize: '23px',
+    },
+  },
 });
 
 export const dateLabel = style({
@@ -204,6 +266,12 @@ export const body = style({
   display: 'flex',
   flexDirection: 'column',
   gap: vars.space.xs,
+  '@media': {
+    'screen and (max-width: 760px)': {
+      gridColumn: '2',
+      gridRow: '2',
+    },
+  },
 });
 
 export const title = style({
@@ -215,8 +283,16 @@ export const title = style({
   color: vars.color.text,
   display: 'flex',
   alignItems: 'baseline',
+  flexWrap: 'wrap',
   gap: vars.space.xs,
   cursor: 'pointer',
+  wordBreak: 'break-word',
+  '@media': {
+    'screen and (max-width: 760px)': {
+      fontSize: '16.5px',
+      lineHeight: 1.35,
+    },
+  },
 });
 
 export const titleIcon = style({
@@ -235,6 +311,21 @@ export const desc = style({
   lineHeight: 1.7,
   fontWeight: 300,
   color: vars.color.textMuted,
+  '@media': {
+    'screen and (max-width: 760px)': {
+      fontSize: '14px',
+      lineHeight: 1.65,
+    },
+  },
+});
+
+export const descDetailed = style({
+  margin: 0,
+  fontFamily: vars.font.body,
+  fontSize: '14px',
+  lineHeight: 1.7,
+  fontWeight: 300,
+  color: vars.color.textSoft,
 });
 
 export const metaLine = style({
@@ -282,6 +373,12 @@ export const eventImage = style({
   padding: '6px',
   width: 'fit-content',
   maxWidth: '100%',
+  '@media': {
+    'screen and (max-width: 760px)': {
+      width: '100%',
+      padding: '4px',
+    },
+  },
 });
 
 export const eventImg = style({
@@ -289,6 +386,13 @@ export const eventImg = style({
   maxHeight: '180px',
   maxWidth: '100%',
   width: 'auto',
+  '@media': {
+    'screen and (max-width: 760px)': {
+      width: '100%',
+      maxHeight: '200px',
+      objectFit: 'cover',
+    },
+  },
 });
 
 /* ── states ── */
@@ -328,6 +432,13 @@ export const modalPanel = style({
   background: vars.color.surface,
   border: vars.border.strong,
   padding: vars.space.xxl,
+  '@media': {
+    'screen and (max-width: 760px)': {
+      width: 'calc(100vw - 24px)',
+      maxHeight: '88vh',
+      padding: vars.space.lg,
+    },
+  },
 });
 
 export const modalClose = style({
@@ -339,7 +450,7 @@ export const modalClose = style({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  background: 'transparent',
+  background: vars.color.surface,
   border: vars.border.subtle,
   color: vars.color.textMuted,
   cursor: 'pointer',
@@ -359,6 +470,13 @@ export const modalHero = style({
   maxHeight: '280px',
   objectFit: 'cover',
   borderBottom: vars.border.subtle,
+  '@media': {
+    'screen and (max-width: 760px)': {
+      width: 'calc(100% + 48px)',
+      margin: `-${vars.space.lg} -${vars.space.lg} ${vars.space.md}`,
+      maxHeight: '200px',
+    },
+  },
 });
 
 export const modalCategory = style({
@@ -380,6 +498,12 @@ export const modalTitle = style({
   letterSpacing: '0.01em',
   color: vars.color.text,
   maxWidth: '85%',
+  '@media': {
+    'screen and (max-width: 760px)': {
+      fontSize: '25px',
+      maxWidth: 'calc(100% - 44px)',
+    },
+  },
 });
 
 export const modalRule = style({
@@ -392,7 +516,7 @@ export const modalRule = style({
 export const modalMeta = style({
   display: 'flex',
   flexWrap: 'wrap',
-  gap: `${vars.space.md} ${vars.space.lg}`,
+  gap: `${vars.space.sm} ${vars.space.lg}`,
   marginBottom: vars.space.lg,
 });
 
@@ -410,7 +534,7 @@ export const modalMetaItem = style({
 
 export const modalDivider = style({
   border: 'none',
-  borderTop: `1px solid ${vars.color.lineSoft}`,
+  borderTop: `1px solid ${vars.color.border}`,
   margin: `0 0 ${vars.space.lg}`,
 });
 
@@ -431,6 +555,12 @@ export const modalBody = style({
       paddingRight: '0.12em',
       paddingTop: '0.05em',
       color: vars.color.accentHover,
+    },
+  },
+  '@media': {
+    'screen and (max-width: 760px)': {
+      fontSize: '14.5px',
+      lineHeight: 1.75,
     },
   },
 });
@@ -461,7 +591,7 @@ export const glossarySectionTitle = style({
 
 export const glossaryCard = style({
   padding: `${vars.space.md} 0`,
-  borderBottom: `1px solid ${vars.color.lineSoft}`,
+  borderBottom: `1px solid ${vars.color.border}`,
 });
 
 export const glossaryCardTerm = style({
