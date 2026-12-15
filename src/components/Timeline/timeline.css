@@ -2,8 +2,8 @@
    Scoped under .atlas-timeline-root so the rest of Marxist-Platform stays untouched. */
 
 .atlas-timeline-root {
-  --atlas-font-sans: var(--font-schibsted, "Schibsted Grotesk"), -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-  --atlas-font-serif: var(--font-newsreader, "Newsreader"), Georgia, "Times New Roman", serif;
+  --atlas-font-sans: "Schibsted Grotesk", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --atlas-font-serif: "Newsreader", Georgia, "Times New Roman", serif;
   color-scheme: dark;
   background-color: #070606;
   color: #eeeae1;
