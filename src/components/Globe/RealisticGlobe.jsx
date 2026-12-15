@@ -5,45 +5,81 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { supabase } from '../../supabaseClient';
 import { GLOBE_EVENTS, GLOBE_CONNECTIONS, CATEGORIES, matchLocation } from './globeData';
-import { GLOBE_RADIUS, buildGlobeOverlaysGroup, disposeObject3D } from './GlobeOverlays';
+import { buildGlobeOverlays, GLOBE_RADIUS } from './GlobeOverlays';
 import * as s from './Globe.css.ts';
 
 const TEXTURE_BASE = '/textures/earth';
 
-function createStarfield(count = 6000) {
+function createStarfield({ radius = 300, depth = 60, count = 18000, factor = 7 } = {}) {
   const positions = new Float32Array(count * 3);
-  for (let i = 0; i < count; i += 1) {
-    const r = 120 + Math.random() * 180;
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.acos(2 * Math.random() - 1);
+  const sizes = new Float32Array(count);
+
+  let r = radius + depth;
+  const increment = depth / count;
+
+  for (let i = 0; i < count; i++) {
+    r -= increment * Math.random();
+    const u = Math.random();
+    const v = Math.random();
+    const theta = 2 * Math.PI * u;
+    const phi = Math.acos(2 * v - 1);
+
     positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-    positions[i * 3 + 1] = r * Math.cos(phi);
-    positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+    positions[i * 3 + 2] = r * Math.cos(phi);
+    sizes[i] = (0.5 + 0.5 * Math.random()) * factor;
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const mat = new THREE.PointsMaterial({
-    color: 0xffffff,
-    size: 0.75,
-    sizeAttenuation: true,
-    transparent: true,
-    opacity: 0.75,
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      pixelRatio: { value: Math.min(typeof window !== 'undefined' ? window.devicePixelRatio : 1, 2) },
+    },
+    vertexShader: `
+      attribute float size;
+      uniform float pixelRatio;
+      void main() {
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = size * pixelRatio * (180.0 / max(1.0, -mvPosition.z));
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      void main() {
+        float d = distance(gl_PointCoord, vec2(0.5));
+        if (d > 0.5) discard;
+        float alpha = pow(clamp(1.0 - d * 2.0, 0.0, 1.0), 1.8) * 0.85;
+        gl_FragColor = vec4(1.0, 1.0, 1.0, alpha);
+      }
+    `,
+    blending: THREE.AdditiveBlending,
     depthWrite: false,
+    transparent: true,
   });
-  return new THREE.Points(geo, mat);
+
+  const points = new THREE.Points(geometry, material);
+  return {
+    points,
+    dispose() {
+      geometry.dispose();
+      material.dispose();
+    },
+  };
 }
 
-function createAtmosphereMesh() {
+function createAtmosphere() {
+  const geometry = new THREE.SphereGeometry(GLOBE_RADIUS, 64, 64);
   const material = new THREE.ShaderMaterial({
     uniforms: {
       glowColor: { value: new THREE.Color(0x3366ff) },
     },
     vertexShader: `
       varying vec3 vNormal;
-      varying vec3 vPosition;
       void main() {
         vNormal = normalize(normalMatrix * normal);
-        vPosition = position;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
@@ -61,15 +97,23 @@ function createAtmosphereMesh() {
     transparent: true,
     depthWrite: false,
   });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_RADIUS, 64, 64), material);
+
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.scale.setScalar(1.15);
-  return mesh;
+  return {
+    mesh,
+    dispose() {
+      geometry.dispose();
+      material.dispose();
+    },
+  };
 }
 
-/* ── Main exported component (vanilla Three.js — no R3F reconciler dependency) ── */
 const RealisticGlobe = () => {
-  const canvasWrapRef = useRef(null);
-  const sceneStateRef = useRef(null);
+  const canvasHostRef = useRef(null);
+  const overlaysRef = useRef(null);
+  const rotatingGroupRef = useRef(null);
+  const hiddenCategoriesRef = useRef(new Set());
   const hoveredIdRef = useRef(null);
 
   const [loaded, setLoaded] = useState(false);
@@ -79,41 +123,40 @@ const RealisticGlobe = () => {
   const [hiddenCategories, setHiddenCategories] = useState(() => new Set());
   const [timelineData, setTimelineData] = useState({ events: [], connections: [] });
 
-  useEffect(() => {
-    hoveredIdRef.current = hovered?.id || null;
-  }, [hovered]);
-
   /* Fetch timeline events from Supabase and place them via the gazetteer */
   useEffect(() => {
     let cancelled = false;
     async function fetchTimeline() {
-      const { data, error } = await supabase
-        .from('timeline_events')
-        .select('id, title, description, year, location, category')
-        .order('year', { ascending: true });
-      if (cancelled || error || !data) return;
+      try {
+        const { data, error } = await supabase
+          .from('timeline_events')
+          .select('id, title, description, year, location, category')
+          .order('year', { ascending: true });
+        if (cancelled || error || !data) return;
 
-      const events = [];
-      for (const ev of data) {
-        const coords = matchLocation(ev.location);
-        if (!coords) continue;
-        events.push({
-          id: `tl-${ev.id}`,
-          name: ev.title,
-          lat: coords[0],
-          lng: coords[1],
-          year: ev.year,
-          category: 'timeline',
-          description: ev.description || ev.location,
-        });
+        const events = [];
+        for (const ev of data) {
+          const coords = matchLocation(ev.location);
+          if (!coords) continue;
+          events.push({
+            id: `tl-${ev.id}`,
+            name: ev.title,
+            lat: coords[0],
+            lng: coords[1],
+            year: ev.year,
+            category: 'timeline',
+            description: ev.description || ev.location,
+          });
+        }
+        const connections = [];
+        for (let i = 0; i < events.length - 1; i++) {
+          if (events[i].lat === events[i + 1].lat && events[i].lng === events[i + 1].lng) continue;
+          connections.push({ from: events[i].id, to: events[i + 1].id, category: 'timeline' });
+        }
+        setTimelineData({ events, connections });
+      } catch (err) {
+        console.warn('Timeline globe events fetch skipped:', err);
       }
-
-      const connections = [];
-      for (let i = 0; i < events.length - 1; i += 1) {
-        if (events[i].lat === events[i + 1].lat && events[i].lng === events[i + 1].lng) continue;
-        connections.push({ from: events[i].id, to: events[i + 1].id, category: 'timeline' });
-      }
-      setTimelineData({ events, connections });
     }
     fetchTimeline();
     return () => {
@@ -130,36 +173,36 @@ const RealisticGlobe = () => {
     [timelineData.connections]
   );
 
-  /* Mount Three.js scene once */
+  /* Initialize pure Three.js scene (immune to Next.js 15 / React 19 reconciler mismatches) */
   useEffect(() => {
-    const container = canvasWrapRef.current;
-    if (!container) return undefined;
+    const host = canvasHostRef.current;
+    if (!host) return undefined;
 
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: false,
-        powerPreference: 'high-performance',
-      });
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     } catch (err) {
-      console.error('WebGL unavailable for RealisticGlobe:', err);
-      setWebglError('WebGL is not available in this browser.');
+      console.error('WebGL initialization failed:', err);
+      setWebglError('WebGL is unavailable in this browser environment.');
       setLoaded(true);
       return undefined;
     }
 
-    const width = container.clientWidth || 800;
-    const height = container.clientHeight || 600;
+    const initialW = Math.max(1, host.clientWidth || 800);
+    const initialH = Math.max(1, host.clientHeight || 600);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
-    renderer.setClearColor(0x08090d, 1);
-    container.appendChild(renderer.domElement);
+    renderer.setSize(initialW, initialH);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.cursor = 'grab';
+    host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x08090d);
+    scene.background = new THREE.Color('#08090d');
 
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
+    const camera = new THREE.PerspectiveCamera(45, initialW / initialH, 0.1, 1000);
     camera.position.set(0, 1.5, 5);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -172,303 +215,291 @@ const RealisticGlobe = () => {
     controls.rotateSpeed = 0.5;
     controls.zoomSpeed = 0.8;
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.35));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 2.2);
-    dirLight.position.set(-5, 0, 3);
-    scene.add(dirLight);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.35);
+    scene.add(ambientLight);
 
-    const starfield = createStarfield(6000);
-    scene.add(starfield);
+    const sunPosition = new THREE.Vector3(-5, 0, 3);
+    const directionalLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    directionalLight.position.copy(sunPosition);
+    scene.add(directionalLight);
 
-    /* Axial tilt group */
+    const starfield = createStarfield();
+    scene.add(starfield.points);
+
+    // Axial tilt group (23.5 deg)
     const tiltGroup = new THREE.Group();
     tiltGroup.rotation.z = THREE.MathUtils.degToRad(23.5);
     scene.add(tiltGroup);
 
     const rotatingGroup = new THREE.Group();
+    rotatingGroupRef.current = rotatingGroup;
     tiltGroup.add(rotatingGroup);
 
-    /* Earth mesh */
-    const earthGeo = new THREE.SphereGeometry(GLOBE_RADIUS, 128, 128);
-    const earthMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x1b2b44),
-      roughness: 0.8,
-      metalness: 0.1,
+    // Earth sphere + day/night terminator shader
+    const earthGeometry = new THREE.SphereGeometry(GLOBE_RADIUS, 160, 160);
+    const earthMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(0xffffff),
       bumpScale: 0.05,
       displacementScale: 0.055,
+      roughness: 0.8,
+      metalness: 0.1,
       emissive: new THREE.Color(0xffaa44),
       emissiveIntensity: 1.2,
     });
-    earthMat.onBeforeCompile = (shader) => {
-      shader.uniforms.sunDirection = { value: new THREE.Vector3(-5, 0, 3).normalize() };
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <emissivemap_fragment>',
-        `
-        #include <emissivemap_fragment>
-        float sunDot = dot(normalize(vNormal), sunDirection);
-        float dayMix = smoothstep(-0.15, 0.15, sunDot);
-        totalEmissiveRadiance *= dayMix;
-        diffuseColor.rgb *= mix(0.05, 1.0, dayMix);
-        `
-      );
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
-        #include <begin_vertex>
-        vNormal = normalize(normalMatrix * normal);
-        `
-      );
+    earthMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms.sunDirection = { value: sunPosition.clone().normalize() };
+      shader.vertexShader =
+        'varying vec3 vWorldNormal;\n' +
+        shader.vertexShader.replace(
+          '#include <beginnormal_vertex>',
+          `
+          #include <beginnormal_vertex>
+          vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+          `
+        );
+      shader.fragmentShader =
+        'uniform vec3 sunDirection;\nvarying vec3 vWorldNormal;\n' +
+        shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `
+          #include <emissivemap_fragment>
+          float sunDot = dot(normalize(vWorldNormal), sunDirection);
+          float dayMix = smoothstep(-0.18, 0.22, sunDot);
+          totalEmissiveRadiance *= (1.0 - dayMix);
+          diffuseColor.rgb *= mix(0.08, 1.0, dayMix);
+          `
+        );
     };
-    const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+    const earthMesh = new THREE.Mesh(earthGeometry, earthMaterial);
     rotatingGroup.add(earthMesh);
 
-    /* Clouds mesh */
-    const cloudsGeo = new THREE.SphereGeometry(GLOBE_RADIUS, 64, 64);
-    const cloudsMat = new THREE.MeshStandardMaterial({
+    // Cloud layer
+    const cloudsGeometry = new THREE.SphereGeometry(GLOBE_RADIUS, 64, 64);
+    const cloudsMaterial = new THREE.MeshStandardMaterial({
       transparent: true,
       opacity: 0.35,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const cloudsMesh = new THREE.Mesh(cloudsGeo, cloudsMat);
+    const cloudsMesh = new THREE.Mesh(cloudsGeometry, cloudsMaterial);
     cloudsMesh.scale.setScalar(1.045);
-    cloudsMesh.visible = false;
     tiltGroup.add(cloudsMesh);
 
-    /* Atmosphere glow */
-    const atmosphereMesh = createAtmosphereMesh();
-    tiltGroup.add(atmosphereMesh);
+    // Fresnel atmosphere halo
+    const atmosphere = createAtmosphere();
+    tiltGroup.add(atmosphere.mesh);
 
-    /* Load textures progressively so the canvas renders immediately */
+    // Load 2K Earth textures asynchronously
+    let disposed = false;
     const loadedTextures = [];
     const loader = new THREE.TextureLoader();
-    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 1);
-    let disposed = false;
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-    const loadTex = (filename, { srgb = false, onLoad } = {}) => {
-      loader.load(
-        `${TEXTURE_BASE}/${filename}`,
-        (tex) => {
-          if (disposed) {
-            tex.dispose();
-            return;
+    const loadTex = (url, isSRGB = false) =>
+      new Promise((resolve) => {
+        loader.load(
+          url,
+          (tex) => {
+            if (disposed) {
+              tex.dispose();
+              resolve(null);
+              return;
+            }
+            if (isSRGB) tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = maxAniso;
+            loadedTextures.push(tex);
+            resolve(tex);
+          },
+          undefined,
+          (err) => {
+            console.warn('Failed to load globe texture:', url, err);
+            resolve(null);
           }
-          if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = maxAniso;
-          loadedTextures.push(tex);
-          onLoad(tex);
-        },
-        undefined,
-        () => {
-          /* Ignore optional texture load failure so globe never crashes */
-        }
-      );
-    };
+        );
+      });
 
-    loadTex('2k_earth_daymap.jpg', {
-      srgb: true,
-      onLoad: (tex) => {
-        earthMat.color.setHex(0xffffff);
-        earthMat.map = tex;
-        earthMat.needsUpdate = true;
-        setLoaded(true);
-      },
-    });
-    loadTex('2k_earth_normal_map.png', {
-      onLoad: (tex) => {
-        earthMat.bumpMap = tex;
-        earthMat.needsUpdate = true;
-      },
-    });
-    loadTex('2k_earth_specular_map.png', {
-      onLoad: (tex) => {
-        earthMat.roughnessMap = tex;
-        earthMat.needsUpdate = true;
-      },
-    });
-    loadTex('2k_earth_nightmap.jpg', {
-      srgb: true,
-      onLoad: (tex) => {
-        earthMat.emissiveMap = tex;
-        earthMat.needsUpdate = true;
-      },
-    });
-    loadTex('earth_topology.png', {
-      onLoad: (tex) => {
-        earthMat.displacementMap = tex;
-        earthMat.needsUpdate = true;
-      },
-    });
-    loadTex('2k_earth_clouds.jpg', {
-      srgb: true,
-      onLoad: (tex) => {
-        cloudsMat.map = tex;
-        cloudsMat.needsUpdate = true;
-        cloudsMesh.visible = true;
-      },
+    Promise.all([
+      loadTex(`${TEXTURE_BASE}/2k_earth_daymap.jpg`, true),
+      loadTex(`${TEXTURE_BASE}/2k_earth_normal_map.png`, false),
+      loadTex(`${TEXTURE_BASE}/2k_earth_specular_map.png`, false),
+      loadTex(`${TEXTURE_BASE}/2k_earth_nightmap.jpg`, true),
+      loadTex(`${TEXTURE_BASE}/earth_topology.png`, false),
+      loadTex(`${TEXTURE_BASE}/2k_earth_clouds.jpg`, true),
+    ]).then(([dayMap, bumpMap, specMap, nightMap, topoMap, cloudsMap]) => {
+      if (disposed) return;
+      if (dayMap) earthMaterial.map = dayMap;
+      if (bumpMap) earthMaterial.bumpMap = bumpMap;
+      if (specMap) earthMaterial.roughnessMap = specMap;
+      if (nightMap) earthMaterial.emissiveMap = nightMap;
+      if (topoMap) earthMaterial.displacementMap = topoMap;
+      earthMaterial.needsUpdate = true;
+
+      if (cloudsMap) {
+        cloudsMaterial.map = cloudsMap;
+        cloudsMaterial.needsUpdate = true;
+      }
+      setLoaded(true);
     });
 
-    /* Shared geometries for markers */
-    const markerGeo = new THREE.SphereGeometry(0.022, 12, 12);
-    const haloGeo = new THREE.SphereGeometry(0.036, 12, 12);
-    const hitGeo = new THREE.SphereGeometry(0.05, 8, 8);
-    const sharedGeometries = new Set([markerGeo, haloGeo, hitGeo]);
-
-    const state = {
-      rotatingGroup,
-      overlaysGroup: null,
-      markerMeshes: [],
-      hitTargets: [],
-      markerGeo,
-      haloGeo,
-      hitGeo,
-      sharedGeometries,
-    };
-    sceneStateRef.current = state;
-
-    /* Pointer picking via raycaster */
+    // Pointer raycasting for marker hover & click selection
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    let pointerDownPos = null;
+    let downPos = null;
 
-    const pickMarker = (clientX, clientY) => {
+    const pickEventAt = (clientX, clientY) => {
+      const ov = overlaysRef.current;
+      if (!ov) return null;
       const rect = renderer.domElement.getBoundingClientRect();
-      if (!rect.width || !rect.height) return null;
+      if (rect.width <= 0 || rect.height <= 0) return null;
       pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(state.hitTargets, false);
-      return hits.length > 0 ? hits[0].object.userData.event : null;
+      const hits = raycaster.intersectObjects(ov.getInteractiveMeshes(), false);
+      return hits.length > 0 ? hits[0].object.userData.event || null : null;
     };
 
-    const handlePointerMove = (e) => {
-      const ev = pickMarker(e.clientX, e.clientY);
-      renderer.domElement.style.cursor = ev ? 'pointer' : 'grab';
-      setHovered((prev) => (prev?.id === ev?.id ? prev : ev));
+    const onPointerDown = (e) => {
+      downPos = { x: e.clientX, y: e.clientY };
+      if (!hoveredIdRef.current) {
+        renderer.domElement.style.cursor = 'grabbing';
+      }
     };
 
-    const handlePointerDown = (e) => {
-      pointerDownPos = { x: e.clientX, y: e.clientY };
+    const onPointerMove = (e) => {
+      const hitEvent = pickEventAt(e.clientX, e.clientY);
+      const nextId = hitEvent ? hitEvent.id : null;
+      if (nextId !== hoveredIdRef.current) {
+        hoveredIdRef.current = nextId;
+        setHovered(hitEvent);
+      }
+      if (hitEvent) {
+        renderer.domElement.style.cursor = 'pointer';
+      } else if (!downPos) {
+        renderer.domElement.style.cursor = 'grab';
+      }
     };
 
-    const handlePointerUp = (e) => {
-      if (!pointerDownPos) return;
-      const dx = e.clientX - pointerDownPos.x;
-      const dy = e.clientY - pointerDownPos.y;
-      pointerDownPos = null;
-      if (dx * dx + dy * dy > 25) return; // drag, not click
-      const ev = pickMarker(e.clientX, e.clientY);
-      setSelected(ev || null);
+    const onPointerUp = (e) => {
+      const wasClick =
+        downPos && Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) < 6;
+      downPos = null;
+      if (wasClick) {
+        const hitEvent = pickEventAt(e.clientX, e.clientY);
+        setSelected(hitEvent);
+      }
+      renderer.domElement.style.cursor = hoveredIdRef.current ? 'pointer' : 'grab';
     };
 
-    const handlePointerLeave = () => {
-      renderer.domElement.style.cursor = '';
-      setHovered(null);
+    const onPointerLeave = () => {
+      downPos = null;
+      if (hoveredIdRef.current !== null) {
+        hoveredIdRef.current = null;
+        setHovered(null);
+      }
+      renderer.domElement.style.cursor = 'grab';
     };
 
-    renderer.domElement.addEventListener('pointermove', handlePointerMove);
-    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
-    renderer.domElement.addEventListener('pointerup', handlePointerUp);
-    renderer.domElement.addEventListener('pointerleave', handlePointerLeave);
+    const domEl = renderer.domElement;
+    domEl.addEventListener('pointerdown', onPointerDown);
+    domEl.addEventListener('pointermove', onPointerMove);
+    domEl.addEventListener('pointerup', onPointerUp);
+    domEl.addEventListener('pointerleave', onPointerLeave);
 
-    /* Resize handling */
+    // Responsive container sizing
     const handleResize = () => {
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      if (!w || !h) return;
+      if (disposed || !host) return;
+      const w = Math.max(1, host.clientWidth);
+      const h = Math.max(1, host.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      overlaysRef.current?.updateResolution(w, h);
     };
     const resizeObserver = new ResizeObserver(handleResize);
-    resizeObserver.observe(container);
+    resizeObserver.observe(host);
 
-    /* Animation loop */
+    // Animation loop
+    let rafId = 0;
     const clock = new THREE.Clock();
-    let frameId = 0;
-
-    // Show scene immediately even if daymap texture takes a beat on slow networks
-    const fallbackLoadedTimer = setTimeout(() => setLoaded(true), 600);
-
     const animate = () => {
-      frameId = requestAnimationFrame(animate);
-      const delta = Math.min(clock.getDelta(), 0.1);
+      if (disposed) return;
+      const delta = Math.min(0.05, clock.getDelta());
       const elapsed = clock.elapsedTime;
 
       rotatingGroup.rotation.y += delta * 0.02;
       cloudsMesh.rotation.y += delta * 0.065;
-
-      const activeHoverId = hoveredIdRef.current;
-      const pulseBase = 1 + Math.sin(elapsed * 2.5) * 0.15;
-      for (const dot of state.markerMeshes) {
-        const isHov = activeHoverId && dot.userData.event?.id === activeHoverId;
-        dot.scale.setScalar(isHov ? 1.8 : pulseBase);
-      }
+      overlaysRef.current?.updatePulse(elapsed, hoveredIdRef.current);
 
       controls.update();
       renderer.render(scene, camera);
+      rafId = requestAnimationFrame(animate);
     };
-    animate();
+    rafId = requestAnimationFrame(animate);
 
     return () => {
       disposed = true;
-      clearTimeout(fallbackLoadedTimer);
-      cancelAnimationFrame(frameId);
+      cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
-      renderer.domElement.removeEventListener('pointermove', handlePointerMove);
-      renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
-      renderer.domElement.removeEventListener('pointerup', handlePointerUp);
-      renderer.domElement.removeEventListener('pointerleave', handlePointerLeave);
+      domEl.removeEventListener('pointerdown', onPointerDown);
+      domEl.removeEventListener('pointermove', onPointerMove);
+      domEl.removeEventListener('pointerup', onPointerUp);
+      domEl.removeEventListener('pointerleave', onPointerLeave);
       controls.dispose();
 
-      if (state.overlaysGroup) {
-        rotatingGroup.remove(state.overlaysGroup);
-        disposeObject3D(state.overlaysGroup, sharedGeometries);
+      if (overlaysRef.current) {
+        rotatingGroup.remove(overlaysRef.current.group);
+        overlaysRef.current.dispose();
+        overlaysRef.current = null;
       }
-      markerGeo.dispose();
-      haloGeo.dispose();
-      hitGeo.dispose();
-      earthGeo.dispose();
-      earthMat.dispose();
-      cloudsGeo.dispose();
-      cloudsMat.dispose();
-      atmosphereMesh.geometry.dispose();
-      atmosphereMesh.material.dispose();
-      starfield.geometry.dispose();
-      starfield.material.dispose();
-      loadedTextures.forEach((t) => t.dispose());
+      rotatingGroupRef.current = null;
+
+      earthGeometry.dispose();
+      earthMaterial.dispose();
+      cloudsGeometry.dispose();
+      cloudsMaterial.dispose();
+      atmosphere.dispose();
+      starfield.dispose();
+      for (const tex of loadedTextures) tex.dispose();
+
       renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
+      if (domEl.parentNode === host) {
+        host.removeChild(domEl);
       }
-      sceneStateRef.current = null;
     };
   }, []);
 
-  /* Rebuild markers & arcs whenever events or category filters change */
+  /* Rebuild markers & arcs whenever events/connections update */
   useEffect(() => {
-    const state = sceneStateRef.current;
-    if (!state) return;
+    const rotatingGroup = rotatingGroupRef.current;
+    const host = canvasHostRef.current;
+    if (!rotatingGroup) return undefined;
 
-    if (state.overlaysGroup) {
-      state.rotatingGroup.remove(state.overlaysGroup);
-      disposeObject3D(state.overlaysGroup, state.sharedGeometries);
+    if (overlaysRef.current) {
+      rotatingGroup.remove(overlaysRef.current.group);
+      overlaysRef.current.dispose();
+      overlaysRef.current = null;
     }
 
-    const built = buildGlobeOverlaysGroup({
+    const built = buildGlobeOverlays({
       events: allEvents,
       connections: allConnections,
-      hiddenCategories,
-      markerGeo: state.markerGeo,
-      haloGeo: state.haloGeo,
-      hitGeo: state.hitGeo,
+      resolution: {
+        width: Math.max(1, host?.clientWidth || 800),
+        height: Math.max(1, host?.clientHeight || 600),
+      },
     });
+    built.setHiddenCategories(hiddenCategoriesRef.current);
+    rotatingGroup.add(built.group);
+    overlaysRef.current = built;
 
-    state.overlaysGroup = built.group;
-    state.markerMeshes = built.markerMeshes;
-    state.hitTargets = built.hitTargets;
-    state.rotatingGroup.add(built.group);
-  }, [allEvents, allConnections, hiddenCategories]);
+    return undefined;
+  }, [allEvents, allConnections]);
+
+  /* Sync category filter visibility instantly without rebuilding meshes */
+  useEffect(() => {
+    hiddenCategoriesRef.current = hiddenCategories;
+    overlaysRef.current?.setHiddenCategories(hiddenCategories);
+  }, [hiddenCategories]);
 
   const toggleCategory = (cat) => {
     setHiddenCategories((prev) => {
@@ -494,7 +525,7 @@ const RealisticGlobe = () => {
           <span className={s.loadingText}>{webglError}</span>
         </div>
       ) : (
-        <div ref={canvasWrapRef} className={s.canvasWrap} />
+        <div ref={canvasHostRef} className={s.canvasWrap} />
       )}
 
       {/* Category legend / filter */}
@@ -502,6 +533,7 @@ const RealisticGlobe = () => {
         {Object.entries(CATEGORIES).map(([key, cat]) => (
           <button
             key={key}
+            type="button"
             className={`${s.legendItem} ${hiddenCategories.has(key) ? s.legendItemDisabled : ''}`}
             onClick={() => toggleCategory(key)}
           >

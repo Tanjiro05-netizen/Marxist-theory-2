@@ -1,7 +1,7 @@
 import '@/src/index.css';
 import '@/src/styles/theme.css';
 import '@/src/styles/view-transitions.css';
-import { Cormorant_Garamond, Outfit, JetBrains_Mono } from 'next/font/google';
+import { Cormorant_Garamond, Outfit, JetBrains_Mono, Schibsted_Grotesk } from 'next/font/google';
 import Providers from './providers.jsx';
 
 /* Self-hosted, preloaded fonts (same families/weights the theme expects).
@@ -25,6 +25,12 @@ const jetbrains = JetBrains_Mono({
   subsets: ['latin'],
   weight: ['400', '500', '700'],
   variable: '--font-jetbrains',
+  display: 'swap',
+});
+const schibsted = Schibsted_Grotesk({
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  variable: '--font-schibsted',
   display: 'swap',
 });
 
@@ -87,7 +93,7 @@ export default function RootLayout({ children }) {
   const initialAuth = { user: null, profile: null, resolved: false };
 
   return (
-    <html lang="en" className={`${cormorant.variable} ${outfit.variable} ${jetbrains.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${cormorant.variable} ${outfit.variable} ${jetbrains.variable} ${schibsted.variable}`} suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{

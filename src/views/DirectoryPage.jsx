@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 
-import { Clock, Network, BookCopy, GitFork, Book, Globe } from 'lucide-react';
+import { Clock, Network, BookCopy, GitFork, Book } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import PageHeader from '../components/PageHeader';
 import * as s from './DirectoryPage.css.ts';
@@ -40,12 +40,7 @@ const MarxistGlossary = dynamic(() => import('../components/AIFeatures/MarxistGl
     loading: makeToolLoader('Loading Glossary…', 'Fetching Marxist definitions.'),
 });
 
-const RealisticGlobe = dynamic(() => import('../components/Globe/RealisticGlobe'), {
-    ssr: false,
-    loading: makeToolLoader('Loading Globe…', 'Preparing 3D Earth visualization.'),
-});
-
-const VALID_TABS = ['concepts', 'bibliography', 'references', 'glossary', 'timeline', 'globe'];
+const VALID_TABS = ['concepts', 'bibliography', 'references', 'glossary', 'timeline'];
 
 class ToolErrorBoundary extends React.Component {
     constructor(props) {
@@ -99,8 +94,19 @@ const DirectoryPage = () => {
         { id: 'glossary', name: 'Marxist Glossary', icon: Book, description: 'Look up definitions of key Marxist terms.' },
     ];
 
+    const closeTimeline = () => {
+        setActiveTab(null);
+        if (typeof window !== 'undefined' && window.location.hash === '#timeline') {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+    };
+
     const toggleTimeline = () => {
-        setActiveTab(activeTab === 'timeline' ? null : 'timeline');
+        if (activeTab === 'timeline') {
+            closeTimeline();
+        } else {
+            setActiveTab('timeline');
+        }
     };
 
     return (
@@ -140,22 +146,12 @@ const DirectoryPage = () => {
                             <Clock size={22} className={activeTab === 'timeline' ? s.timelineIconActive : s.timelineIcon} />
                             <span>{activeTab === 'timeline' ? 'Close Timeline' : 'Historical Timeline'}</span>
                         </button>
-
-                        <button
-                            onClick={() => setActiveTab(activeTab === 'globe' ? null : 'globe')}
-                            className={`${s.timelineBtn} ${activeTab === 'globe' ? s.timelineBtnActive : ''}`}
-                        >
-                            <Globe size={22} className={activeTab === 'globe' ? s.timelineIconActive : s.timelineIcon} />
-                            <span>{activeTab === 'globe' ? 'Close Globe' : '3D Earth Globe'}</span>
-                        </button>
                     </div>
 
                     <div className={s.contentArea}>
                         <ToolErrorBoundary key={activeTab || 'none'}>
                             {activeTab === 'timeline' ? (
-                                <Timeline />
-                            ) : activeTab === 'globe' ? (
-                                <RealisticGlobe />
+                                <Timeline onClose={closeTimeline} />
                             ) : activeTab === 'concepts' ? (
                                 <ConceptMapper />
                             ) : activeTab === 'bibliography' ? (

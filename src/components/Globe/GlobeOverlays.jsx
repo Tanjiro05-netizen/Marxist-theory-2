@@ -1,4 +1,9 @@
+'use client';
+
 import * as THREE from 'three';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { CATEGORIES } from './globeData';
 
 export const GLOBE_RADIUS = 2;
@@ -15,115 +20,80 @@ export function latLngToVector3(lat, lng, radius = MARKER_RADIUS) {
   );
 }
 
-/* Recursively dispose geometries and materials owned by a Three.js group. */
-export function disposeObject3D(root, sharedGeometries = new Set()) {
-  if (!root) return;
-  root.traverse((obj) => {
-    if (obj.geometry && !sharedGeometries.has(obj.geometry)) {
-      obj.geometry.dispose();
-    }
-    if (obj.material) {
-      if (Array.isArray(obj.material)) {
-        obj.material.forEach((m) => m?.dispose?.());
-      } else {
-        obj.material.dispose?.();
-      }
-    }
-  });
-}
-
 /**
- * Build a Three.js Group containing all visible event markers and arcs.
- * Returns { group, markerMeshes, hitTargets } for animation & raycasting.
+ * Builds Three.js marker spheres, soft halos, and wide screen-space arcs
+ * directly into a THREE.Group without depending on @react-three/fiber.
  */
-export function buildGlobeOverlaysGroup({
-  events,
-  connections,
-  hiddenCategories,
-  markerGeo,
-  haloGeo,
-  hitGeo,
-}) {
-  const group = new THREE.Group();
-  const markerMeshes = [];
-  const hitTargets = [];
+export function buildGlobeOverlays({ events, connections, resolution }) {
+  const root = new THREE.Group();
+  const coreGeometry = new THREE.SphereGeometry(0.022, 12, 12);
+  const haloGeometry = new THREE.SphereGeometry(0.036, 12, 12);
 
-  const byId = new Map();
+  const byId = {};
   for (const ev of events) {
-    byId.set(ev.id, ev);
+    byId[ev.id] = ev;
   }
 
-  const materialCache = new Map();
-  const getMarkerMat = (color) => {
-    const key = `m:${color}`;
-    if (!materialCache.has(key)) {
-      materialCache.set(key, new THREE.MeshBasicMaterial({ color }));
-    }
-    return materialCache.get(key);
-  };
-  const getHaloMat = (color) => {
-    const key = `h:${color}`;
-    if (!materialCache.has(key)) {
-      materialCache.set(
-        key,
-        new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity: 0.25,
-          depthWrite: false,
-        })
-      );
-    }
-    return materialCache.get(key);
-  };
-  const getLineMat = (color) => {
-    const key = `l:${color}`;
-    if (!materialCache.has(key)) {
-      materialCache.set(
-        key,
-        new THREE.LineBasicMaterial({
-          color,
-          transparent: true,
-          opacity: 0.65,
-        })
-      );
-    }
-    return materialCache.get(key);
-  };
-
-  const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+  const markerEntries = [];
+  const arcEntries = [];
+  const lineMaterials = [];
+  const disposableGeometries = [coreGeometry, haloGeometry];
+  const disposableMaterials = [];
 
   for (const event of events) {
-    if (hiddenCategories.has(event.category)) continue;
-    const color = CATEGORIES[event.category]?.color || '#ffffff';
+    const colorHex = CATEGORIES[event.category]?.color || '#ffffff';
     const position = latLngToVector3(event.lat, event.lng);
 
-    const holder = new THREE.Group();
-    holder.position.copy(position);
+    const markerGroup = new THREE.Group();
+    markerGroup.position.copy(position);
 
-    const dot = new THREE.Mesh(markerGeo, getMarkerMat(color));
-    dot.userData = { event };
-    holder.add(dot);
-    markerMeshes.push(dot);
+    const coreMaterial = new THREE.MeshBasicMaterial({ color: colorHex });
+    const coreMesh = new THREE.Mesh(coreGeometry, coreMaterial);
+    coreMesh.userData.event = event;
 
-    const halo = new THREE.Mesh(haloGeo, getHaloMat(color));
-    holder.add(halo);
+    // Slightly larger invisible hit target so markers are easy to hover and click
+    const hitMaterial = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const hitMesh = new THREE.Mesh(haloGeometry, hitMaterial);
+    hitMesh.scale.setScalar(1.35);
+    hitMesh.userData.event = event;
 
-    // Slightly larger invisible sphere so small markers are easy to hover/click.
-    const hitMesh = new THREE.Mesh(hitGeo, hitMat);
-    hitMesh.userData = { event, dot };
-    holder.add(hitMesh);
-    hitTargets.push(hitMesh);
+    const haloMaterial = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: false,
+    });
+    const haloMesh = new THREE.Mesh(haloGeometry, haloMaterial);
 
-    group.add(holder);
+    disposableMaterials.push(coreMaterial, hitMaterial, haloMaterial);
+
+    markerGroup.add(coreMesh);
+    markerGroup.add(haloMesh);
+    markerGroup.add(hitMesh);
+    root.add(markerGroup);
+
+    markerEntries.push({
+      id: event.id,
+      category: event.category,
+      group: markerGroup,
+      coreMesh,
+      hitMesh,
+    });
   }
 
+  const resX = resolution?.width || 800;
+  const resY = resolution?.height || 600;
+
   for (const conn of connections) {
-    if (hiddenCategories.has(conn.category)) continue;
-    const fromEvent = byId.get(conn.from);
-    const toEvent = byId.get(conn.to);
+    const fromEvent = byId[conn.from];
+    const toEvent = byId[conn.to];
     if (!fromEvent || !toEvent) continue;
 
+    const colorHex = CATEGORIES[conn.category]?.color || '#ffffff';
     const start = latLngToVector3(fromEvent.lat, fromEvent.lng);
     const end = latLngToVector3(toEvent.lat, toEvent.lng);
     const dist = start.distanceTo(end);
@@ -135,12 +105,74 @@ export function buildGlobeOverlaysGroup({
       .multiplyScalar(MARKER_RADIUS + dist * 0.28);
 
     const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-    const points = curve.getPoints(48);
-    const geometry = new THREE.BufferGeometry().setFromPoints(points);
-    const color = CATEGORIES[conn.category]?.color || '#ffffff';
-    const line = new THREE.Line(geometry, getLineMat(color));
-    group.add(line);
+    const pts = curve.getPoints(48);
+    const positions = [];
+    for (const p of pts) {
+      positions.push(p.x, p.y, p.z);
+    }
+
+    const lineGeo = new LineGeometry();
+    lineGeo.setPositions(positions);
+
+    const lineMat = new LineMaterial({
+      color: new THREE.Color(colorHex).getHex(),
+      linewidth: 1.4,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+      resolution: new THREE.Vector2(resX, resY),
+    });
+
+    const line = new Line2(lineGeo, lineMat);
+    line.computeLineDistances();
+    root.add(line);
+
+    disposableGeometries.push(lineGeo);
+    disposableMaterials.push(lineMat);
+    lineMaterials.push(lineMat);
+
+    arcEntries.push({
+      category: conn.category,
+      line,
+    });
   }
 
-  return { group, markerMeshes, hitTargets };
+  return {
+    group: root,
+    markerEntries,
+    arcEntries,
+    setHiddenCategories(hiddenSet) {
+      for (const m of markerEntries) {
+        m.group.visible = !hiddenSet.has(m.category);
+      }
+      for (const a of arcEntries) {
+        a.line.visible = !hiddenSet.has(a.category);
+      }
+    },
+    getInteractiveMeshes() {
+      const meshes = [];
+      for (const m of markerEntries) {
+        if (m.group.visible) {
+          meshes.push(m.hitMesh);
+        }
+      }
+      return meshes;
+    },
+    updateResolution(width, height) {
+      for (const mat of lineMaterials) {
+        mat.resolution.set(width, height);
+      }
+    },
+    updatePulse(elapsedTime, hoveredId) {
+      const idleScale = 1 + Math.sin(elapsedTime * 2.5) * 0.15;
+      for (const m of markerEntries) {
+        if (!m.group.visible) continue;
+        m.coreMesh.scale.setScalar(m.id === hoveredId ? 1.8 : idleScale);
+      }
+    },
+    dispose() {
+      for (const g of disposableGeometries) g.dispose();
+      for (const m of disposableMaterials) m.dispose();
+    },
+  };
 }
