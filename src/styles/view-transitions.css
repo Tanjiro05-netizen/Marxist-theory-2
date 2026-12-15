@@ -1,0 +1,157 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   view-transitions.css — two transitions, one vocabulary.
+
+   The cross-fade from the landing page into the platform (NavTransition.jsx
+   runs it on that step and no other): the landing page dissolves out over the
+   dark page ground while the platform starts rising before it has finished,
+   so the two overlap for a beat and you briefly see the landing page ghosted
+   over what you are arriving at. The dip through near-black in the middle is
+   the point — it is what makes the change of place read as a change of place.
+   Each snapshot also settles back a hair as it goes, so the ghost reads as a
+   memory receding rather than a double exposure.
+
+   The theme reveal (ThemeToggle.jsx): flipping light/dark runs the palette
+   change inside a transition of its own and wipes the new colours in as a
+   circle expanding from the toggle — the whole page changes weather at once
+   instead of repainting in place. Scoped to html[data-vt='theme'] so the two
+   never bid for the same pseudo-elements.
+
+   Timings live in the custom properties below; nothing else needs touching to
+   make the whole thing quicker or slower. NavTransition.jsx drives the fade,
+   ThemeToggle.jsx the reveal.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* Timed off the house scale in styles/theme.css: --dur-place is the whole
+   arc, and the dissolve's two halves are struck from it so changing the one
+   value moves everything together. */
+:root {
+  --vt-out: calc(var(--dur-place) * 0.7);
+  --vt-in: calc(var(--dur-place) * 0.51);
+  /* The new page starts rising a shade earlier than the old one has finished
+     (0.42 of the arc, was 0.49): a longer overlap makes the hand-off read as
+     one movement while the dark beat in the middle survives. */
+  --vt-in-delay: calc(var(--dur-place) * 0.42);
+  --vt-morph: var(--dur-place);
+  /* The theme reveal runs shorter than the whole arc. A wipe that ends
+     exactly at the far corner spends its last stretch crawling there — the
+     curve's tail has near-zero velocity — and the snapshot swap lands right
+     on that crawl, which reads as a stutter. So the radius is sent past the
+     corner (ThemeToggle.jsx adds the headroom) and the animation is a shade
+     quicker: the circle finishes covering the page around four-fifths of the
+     way through, the slow tail plays out off-screen, and the swap lands on
+     an already complete picture. */
+  --vt-reveal: calc(var(--dur-place) * 0.78);
+}
+
+/* The UA cross-fade blends the two snapshots additively (plus-lighter), which
+   keeps the midpoint bright. Normal blending lets it fall to the page ground
+   instead, which is the dissolve we want. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  animation: vt-page-out var(--vt-out) var(--ease-travel) both;
+}
+
+::view-transition-new(root) {
+  animation: vt-page-in var(--vt-in) var(--ease-travel) var(--vt-in-delay) both;
+}
+
+/* Depth comes from the scale alone. A blur was tried here and read as a
+   stutter: filtering a viewport-sized snapshot costs a re-render every
+   frame, and the bill lands at the end of the fade, right where the live
+   page is taking over. Opacity and transform are compositor-driven, so the
+   dissolve keeps running even while the arriving route commits. */
+@keyframes vt-page-out {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: scale(0.988); }
+}
+
+/* The incoming page reaches its mark at 82% and holds: the same cure as the
+   reveal's overshoot, for the same reason — the last of a deceleration is
+   best spent on a picture that is already still, and the swap to the live
+   page then lands on no movement at all. */
+@keyframes vt-page-in {
+  from { opacity: 0; transform: scale(1.012); }
+  82%, to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+/* ── The theme reveal ──────────────────────────────────────────────────────
+   The old snapshot holds still underneath while the new one is clipped in as
+   a circle growing from the toggle — the centre and radius arrive as custom
+   properties from ThemeToggle.jsx, the radius measured to the far corner and
+   then sent past it, so the circle's edge runs out of page before the
+   animation runs out of curve. Scoped to html[data-vt='theme'], which the
+   toggle sets for the life of the transition, so these never touch the
+   landing cross-fade above. ──────────────────────────────────────────────── */
+
+html[data-vt='theme']::view-transition-old(root),
+html[data-vt='theme']::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: none;
+}
+
+html[data-vt='theme']::view-transition-new(root) {
+  animation: vt-theme-reveal var(--vt-reveal) var(--ease-travel) both;
+}
+
+@keyframes vt-theme-reveal {
+  from { clip-path: circle(0 at var(--theme-reveal-x) var(--theme-reveal-y)); }
+  to   { clip-path: circle(var(--theme-reveal-r) at var(--theme-reveal-x) var(--theme-reveal-y)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-vt='theme']::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+/* ── The shared elements ────────────────────────────────────────────────────
+   The masthead doesn't dissolve with the rest of it. The landing page's big
+   serif "Marxist.info" travels right and shrinks into the platform's header
+   bar, its red rule going with it, and the theme toggle rides along from the
+   landing action row into the header band — three things to hold on to while
+   everything behind changes. Named groups paint above the root, which is why
+   they stay legible straight through the dark middle of the fade.
+
+   The pairings are set where each one is styled: src/views/LandingPage.css,
+   src/components/Header.css.ts and src/components/ThemeToggle.css.ts. Both
+   ends of a pair must carry the same view-transition-name, and no page may
+   render it twice.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+::view-transition-group(site-wordmark),
+::view-transition-group(site-rule),
+::view-transition-group(theme-toggle),
+::view-transition-old(site-wordmark),
+::view-transition-new(site-wordmark),
+::view-transition-old(site-rule),
+::view-transition-new(site-rule),
+::view-transition-old(theme-toggle),
+::view-transition-new(theme-toggle) {
+  animation-duration: var(--vt-morph);
+  animation-timing-function: var(--ease-travel);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(site-wordmark),
+  ::view-transition-group(site-rule),
+  ::view-transition-group(theme-toggle),
+  ::view-transition-old(site-wordmark),
+  ::view-transition-new(site-wordmark),
+  ::view-transition-old(site-rule),
+  ::view-transition-new(site-rule),
+  ::view-transition-old(theme-toggle),
+  ::view-transition-new(theme-toggle) {
+    animation: none;
+  }
+}

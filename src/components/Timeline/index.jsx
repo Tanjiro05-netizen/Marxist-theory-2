@@ -1,380 +1,253 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
-import { ChevronDown, ExternalLink, MapPin, X, Calendar, Tag, ArrowRight } from 'lucide-react';
-import { supabase } from '../../supabaseClient';
-import * as s from './Timeline.css.ts';
+'use client';
 
-const CATEGORY_LABELS = {
-    biography: 'Biography',
-    academic: 'Academic',
-    publication: 'Publication',
-    organization: 'Organization',
-    historical: 'Historical',
-    revolution: 'Revolution',
-    war: 'War',
-    economic: 'Economic',
-};
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { lockPageScroll } from '../../utils/scrollLock';
+import { TIMELINE_EVENTS } from './data/timelineData';
+import { TopRail } from './components/TopRail';
+import { ExhibitionWall } from './components/ExhibitionWall';
+import { WorldAtlasView } from './components/WorldAtlasView';
+import { CatalogIndexView } from './components/CatalogIndexView';
+import { CuratorialModal } from './components/CuratorialModal';
+import { ColophonModal } from './components/ColophonModal';
+import './timeline.css';
 
-const MONTHS = [
-    '', 'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
-];
+const Timeline = ({ onClose }) => {
+  const containerRef = useRef(null);
+  const [viewMode, setViewMode] = useState('timeline');
+  const [timelineScope, setTimelineScope] = useState('all');
+  const [activeEvent, setActiveEvent] = useState(TIMELINE_EVENTS[0]);
+  const [inspectedEvent, setInspectedEvent] = useState(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [isAutoplay, setIsAutoplay] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [jumpTarget, setJumpTarget] = useState(null);
 
-function formatDate(year, month, day) {
-    let parts = [];
-    if (month) parts.push(MONTHS[month]);
-    if (day) parts.push(`${day},`);
-    parts.push(String(year));
-    return parts.join(' ');
-}
+  const criticalEvents = useMemo(
+    () => TIMELINE_EVENTS.filter((e) => e.importance === 'critical'),
+    []
+  );
 
-function extractWikiTitle(url) {
-    if (!url) return null;
-    try {
-        const u = new URL(url);
-        const path = u.pathname;
-        const match = path.match(/\/wiki\/(.+)/);
-        return match ? decodeURIComponent(match[1]) : null;
-    } catch { return null; }
-}
+  const displayedEvents = useMemo(
+    () => (timelineScope === 'critical' ? criticalEvents : TIMELINE_EVENTS),
+    [timelineScope, criticalEvents]
+  );
 
-const Timeline = () => {
-    const [events, setEvents] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [activeEvent, setActiveEvent] = useState(null);
-    const [expandedEvent, setExpandedEvent] = useState(null);
-    const [filter, setFilter] = useState('all');
-    const [isScrolled, setIsScrolled] = useState(false);
-    const [thumbs, setThumbs] = useState({});
-    const [modalEvent, setModalEvent] = useState(null);
-    const [glossaryMatches, setGlossaryMatches] = useState([]);
+  useEffect(() => {
+    return lockPageScroll();
+  }, []);
 
-    useEffect(() => {
-        const handleScroll = () => setIsScrolled(window.scrollY > 100);
-        window.addEventListener('scroll', handleScroll);
-        return () => window.removeEventListener('scroll', handleScroll);
-    }, []);
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
-    const resolveThumb = useCallback(async (title) => {
-        try {
-            const res = await fetch(
-                `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`
-            );
-            if (!res.ok) return null;
-            const json = await res.json();
-            return json.thumbnail?.source || json.originalimage?.source || null;
-        } catch { return null; }
-    }, []);
-
-    useEffect(() => {
-        async function fetchEvents() {
-            setLoading(true);
-            const { data, error } = await supabase
-                .from('timeline_events')
-                .select('*')
-                .order('year', { ascending: true })
-                .order('month', { ascending: true, nullsFirst: true })
-                .order('day', { ascending: true, nullsFirst: true });
-
-            if (error) {
-                console.error('Failed to load timeline events:', error);
-            } else {
-                setEvents(data || []);
-            }
-            setLoading(false);
-        }
-        fetchEvents();
-    }, []);
-
-    useEffect(() => {
-        if (!events.length) return;
-        let cancelled = false;
-        async function fetchThumbs() {
-            const batch = {};
-            const queue = events.filter(e => e.wikipedia_url && !thumbs[e.id]);
-            const BATCH_SIZE = 6;
-            for (let i = 0; i < queue.length; i += BATCH_SIZE) {
-                const chunk = queue.slice(i, i + BATCH_SIZE);
-                const results = await Promise.all(
-                    chunk.map(async (ev) => {
-                        const title = extractWikiTitle(ev.wikipedia_url);
-                        if (!title) return [ev.id, null];
-                        const src = await resolveThumb(title);
-                        return [ev.id, src];
-                    })
-                );
-                if (cancelled) return;
-                for (const [id, src] of results) {
-                    if (src) batch[id] = src;
-                }
-                setThumbs(prev => ({ ...prev, ...batch }));
-            }
-        }
-        fetchThumbs();
-        return () => { cancelled = true; };
-    }, [events, resolveThumb]);
-
-    // Fetch glossary matches when modal opens
-    useEffect(() => {
-        if (!modalEvent) { setGlossaryMatches([]); return; }
-        let cancelled = false;
-        async function fetchGlossary() {
-            const searchTerms = [
-                modalEvent.title,
-                ...(modalEvent.related_people || []),
-            ].filter(Boolean);
-            if (!searchTerms.length) return;
-            const orFilter = searchTerms.map(t => `term.ilike.%${t}%`).join(',');
-            const { data, error } = await supabase
-                .from('glossary')
-                .select('term, type, explanation')
-                .or(orFilter)
-                .limit(8);
-            if (!cancelled && !error) setGlossaryMatches(data || []);
-        }
-        fetchGlossary();
-        return () => { cancelled = true; };
-    }, [modalEvent]);
-
-    // Escape key closes modal
-    useEffect(() => {
-        if (!modalEvent) return;
-        const onKey = (e) => { if (e.key === 'Escape') setModalEvent(null); };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [modalEvent]);
-
-    // Lock body scroll when modal is open
-    useEffect(() => {
-        if (modalEvent) {
-            document.body.style.overflow = 'hidden';
-        } else {
-            document.body.style.overflow = '';
-        }
-        return () => { document.body.style.overflow = ''; };
-    }, [modalEvent]);
-
-    const categories = [
-        { id: 'all', name: 'All' },
-        ...Object.entries(CATEGORY_LABELS).map(([id, name]) => ({ id, name })),
-    ];
-
-    const filteredEvents = filter === 'all'
-        ? events
-        : events.filter(e => e.category === filter);
-
-    if (loading) {
-        return <div className={s.loadingWrap}>Loading timeline…</div>;
+  const handleToggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) {
+      const target = containerRef.current || document.documentElement;
+      void target.requestFullscreen?.();
+    } else {
+      void document.exitFullscreen?.();
     }
+  }, []);
 
-    if (!events.length) {
-        return <div className={s.emptyWrap}>No timeline events found.</div>;
+  const handleClose = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.();
     }
+    onClose?.();
+  }, [onClose]);
 
-    return (
-        <div className={s.root}>
-            {/* Category Filter */}
-            <div className={s.filterBar}>
-                <div className={s.filterInner}>
-                    {categories.map(cat => (
-                        <button
-                            key={cat.id}
-                            onClick={() => {
-                                setFilter(cat.id);
-                                window.scrollTo({ top: window.scrollY, behavior: 'instant' });
-                            }}
-                            className={`${s.filterBtn} ${filter === cat.id ? s.filterBtnActive : ''}`}
-                        >
-                            {cat.name}
-                        </button>
-                    ))}
-                </div>
-            </div>
+  const handleJumpToEra = useCallback((eraId) => {
+    setIsAutoplay(false);
+    setViewMode('timeline');
+    window.setTimeout(() => {
+      setJumpTarget({ type: 'era', id: eraId, nonce: Date.now() });
+    }, 30);
+  }, []);
 
-            {/* Scroll to Top */}
-            <button
-                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                className={`${s.scrollBtn} ${isScrolled ? s.scrollBtnVisible : s.scrollBtnHidden}`}
+  const handleJumpToEvent = useCallback((ev) => {
+    setIsAutoplay(false);
+    if (ev.importance !== 'critical') {
+      setTimelineScope('all');
+    }
+    setActiveEvent(ev);
+    setViewMode('timeline');
+    window.setTimeout(() => {
+      setJumpTarget({ type: 'event', id: ev.id, nonce: Date.now() });
+    }, 50);
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const target = e.target;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        return;
+      }
+
+      if (inspectedEvent || aboutOpen) return;
+
+      if (e.key === 'Escape' && onClose && !document.fullscreenElement) {
+        e.preventDefault();
+        handleClose();
+        return;
+      }
+
+      const lower = e.key.toLowerCase();
+      if (lower === 'f') {
+        handleToggleFullscreen();
+        return;
+      }
+
+      if (viewMode !== 'timeline') return;
+
+      const idx = displayedEvents.findIndex((ev) => ev.id === activeEvent.id);
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        const next = displayedEvents[Math.min(displayedEvents.length - 1, Math.max(0, idx) + 1)];
+        if (next) {
+          setIsAutoplay(false);
+          setActiveEvent(next);
+          setJumpTarget({ type: 'event', id: next.id, nonce: Date.now() });
+        }
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const prev = displayedEvents[Math.max(0, idx - 1)];
+        if (prev) {
+          setIsAutoplay(false);
+          setActiveEvent(prev);
+          setJumpTarget({ type: 'event', id: prev.id, nonce: Date.now() });
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        setIsAutoplay(false);
+        setInspectedEvent(activeEvent);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setIsAutoplay((t) => !t);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    viewMode,
+    inspectedEvent,
+    aboutOpen,
+    activeEvent,
+    displayedEvents,
+    handleToggleFullscreen,
+    onClose,
+    handleClose,
+  ]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="atlas-timeline-root fixed inset-0 z-[100] w-screen h-screen overflow-hidden bg-[#070606] text-[#EAE7DF]"
+    >
+      <TopRail
+        viewMode={viewMode}
+        onChangeView={(mode) => {
+          setIsAutoplay(false);
+          setViewMode(mode);
+        }}
+        onJumpToEra={handleJumpToEra}
+        timelineScope={timelineScope}
+        onChangeScope={(scope) => {
+          setIsAutoplay(false);
+          setTimelineScope(scope);
+        }}
+        totalCount={TIMELINE_EVENTS.length}
+        criticalCount={criticalEvents.length}
+        isAutoplay={isAutoplay}
+        onToggleAutoplay={() => setIsAutoplay((t) => !t)}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={handleToggleFullscreen}
+        onOpenAbout={() => setAboutOpen(true)}
+        onClose={onClose ? handleClose : undefined}
+      />
+
+      <main className="w-full h-full">
+        <AnimatePresence mode="wait">
+          {viewMode === 'timeline' && (
+            <motion.div
+              key="view-timeline"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+              className="w-full h-full"
             >
-                <ChevronDown size={20} style={{ transform: 'rotate(180deg)' }} />
-            </button>
+              <ExhibitionWall
+                events={displayedEvents}
+                activeEvent={activeEvent}
+                onActiveEventChange={setActiveEvent}
+                onInspectEvent={(ev) => {
+                  setIsAutoplay(false);
+                  setInspectedEvent(ev);
+                }}
+                onOpenMap={() => {
+                  setIsAutoplay(false);
+                  setViewMode('map');
+                }}
+                isAutoplay={isAutoplay}
+                onStopAutoplay={() => setIsAutoplay(false)}
+                jumpTarget={jumpTarget}
+              />
+            </motion.div>
+          )}
 
-            {/* Spine */}
-            <div className={s.spine}>
-                <div className={s.spinePulse} />
-            </div>
+          {viewMode === 'map' && (
+            <motion.div
+              key="view-map"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+              className="w-full h-full"
+            >
+              <WorldAtlasView
+                activeEvent={activeEvent}
+                onSelectEvent={setActiveEvent}
+                onInspectEvent={setInspectedEvent}
+                onJumpToWall={handleJumpToEvent}
+              />
+            </motion.div>
+          )}
 
-            {/* Events */}
-            <div className={s.eventList}>
-                {filteredEvents.map((event, index) => {
-                    const isLeft = index % 2 === 0;
-                    const isActive = activeEvent === event.id;
-                    const isExpanded = expandedEvent === event.id;
+          {viewMode === 'index' && (
+            <motion.div
+              key="view-index"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+              className="w-full h-full"
+            >
+              <CatalogIndexView
+                onInspectEvent={setInspectedEvent}
+                onJumpToWall={handleJumpToEvent}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
 
-                    return (
-                        <div
-                            key={event.id}
-                            className={`${s.eventRow} ${isLeft ? s.eventRowLeft : s.eventRowRight}`}
-                        >
-                            <div className={`${s.cardWrap} ${isLeft ? s.cardWrapLeft : s.cardWrapRight}`}>
-                                <div
-                                    className={`${s.card} ${isActive ? s.cardActive : ''} ${event.importance === 'critical' ? s.importanceCritical : ''}`}
-                                    onMouseEnter={() => setActiveEvent(event.id)}
-                                    onMouseLeave={() => setActiveEvent(null)}
-                                    onClick={() => setExpandedEvent(isExpanded ? null : event.id)}
-                                >
-                                    <div className={s.cardCategory}>
-                                        {CATEGORY_LABELS[event.category] || event.category}
-                                    </div>
-                                    <h3 className={s.cardTitle}>
-                                        {event.title}
-                                        {event.detailed_description && (
-                                            <span
-                                                role="button"
-                                                tabIndex={0}
-                                                onClick={(e) => { e.stopPropagation(); setModalEvent(event); }}
-                                                onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setModalEvent(event); } }}
-                                                style={{ cursor: 'pointer', display: 'inline-flex' }}
-                                            >
-                                                <ExternalLink size={14} className={s.cardLinkIcon} />
-                                            </span>
-                                        )}
-                                    </h3>
-                                    <p className={s.cardDesc}>{event.description}</p>
+      <CuratorialModal
+        events={viewMode === 'timeline' ? displayedEvents : TIMELINE_EVENTS}
+        event={inspectedEvent}
+        onClose={() => setInspectedEvent(null)}
+        onNavigate={(ev) => {
+          setActiveEvent(ev);
+          setInspectedEvent(ev);
+        }}
+      />
 
-                                    {isExpanded && event.detailed_description && (
-                                        <p className={s.cardDesc} style={{ marginTop: '8px', opacity: 0.85 }}>
-                                            {event.detailed_description}
-                                        </p>
-                                    )}
-
-                                    {(thumbs[event.id] || event.image_url) && (
-                                        <div className={s.cardImage}>
-                                            <img
-                                                src={thumbs[event.id] || event.image_url}
-                                                alt={event.title}
-                                                className={s.cardImg}
-                                                loading="lazy"
-                                                onError={(e) => { e.target.style.display = 'none'; }}
-                                            />
-                                        </div>
-                                    )}
-
-                                    {event.location && (
-                                        <div className={s.cardLocation}>
-                                            <MapPin size={10} style={{ display: 'inline', marginRight: '4px' }} />
-                                            {event.location}
-                                        </div>
-                                    )}
-
-                                    {event.related_people && event.related_people.length > 0 && (
-                                        <div className={s.cardPeople}>
-                                            {event.related_people.map(person => (
-                                                <span key={person} className={s.personTag}>{person}</span>
-                                            ))}
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Centre dot */}
-                            <div className={s.centrePoint}>
-                                <div className={s.dot}>
-                                    {isActive && <div className={s.dotPing} />}
-                                </div>
-                                <div className={s.yearLabel}>{formatDate(event.year, event.month, event.day)}</div>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-            {/* Detail Modal */}
-            {modalEvent && (
-                <>
-                    <div className={s.modalOverlay} onClick={() => setModalEvent(null)} />
-                    <div className={s.modalPanel}>
-                        <button className={s.modalClose} onClick={() => setModalEvent(null)}>
-                            <X size={20} />
-                        </button>
-
-                        {(thumbs[modalEvent.id] || modalEvent.image_url) && (
-                            <img
-                                src={thumbs[modalEvent.id] || modalEvent.image_url}
-                                alt={modalEvent.title}
-                                className={s.modalHero}
-                                onError={(e) => { e.target.style.display = 'none'; }}
-                            />
-                        )}
-
-                        <div className={s.modalCategory}>
-                            {CATEGORY_LABELS[modalEvent.category] || modalEvent.category}
-                        </div>
-                        <h2 className={s.modalTitle}>{modalEvent.title}</h2>
-
-                        <div className={s.modalMeta}>
-                            <span className={s.modalMetaItem}>
-                                <Calendar size={12} />
-                                {formatDate(modalEvent.year, modalEvent.month, modalEvent.day)}
-                            </span>
-                            {modalEvent.location && (
-                                <span className={s.modalMetaItem}>
-                                    <MapPin size={12} /> {modalEvent.location}
-                                </span>
-                            )}
-                            {modalEvent.importance && (
-                                <span className={s.modalMetaItem}>
-                                    <Tag size={12} /> {modalEvent.importance}
-                                </span>
-                            )}
-                        </div>
-
-                        <hr className={s.modalDivider} />
-
-                        <p className={s.modalBody}>
-                            {modalEvent.detailed_description || modalEvent.description}
-                        </p>
-
-                        {modalEvent.related_people && modalEvent.related_people.length > 0 && (
-                            <div className={s.modalPeople}>
-                                {modalEvent.related_people.map(person => (
-                                    <Link
-                                        key={person}
-                                        to={`/glossary/${encodeURIComponent(person)}`}
-                                        className={s.personTag}
-                                        onClick={() => setModalEvent(null)}
-                                    >
-                                        {person}
-                                    </Link>
-                                ))}
-                            </div>
-                        )}
-
-                        {glossaryMatches.length > 0 && (
-                            <div className={s.glossarySection}>
-                                <h3 className={s.glossarySectionTitle}>From the Internal Wiki</h3>
-                                {glossaryMatches.map(g => (
-                                    <div key={g.term} className={s.glossaryCard}>
-                                        <div>
-                                            <span className={s.glossaryCardTerm}>{g.term}</span>
-                                            <span className={s.glossaryCardType}>{g.type}</span>
-                                        </div>
-                                        <p className={s.glossaryCardExcerpt}>{g.explanation}</p>
-                                        <Link
-                                            to={`/glossary/${encodeURIComponent(g.term)}`}
-                                            className={s.glossaryCardLink}
-                                            onClick={() => setModalEvent(null)}
-                                        >
-                                            Read full entry <ArrowRight size={10} />
-                                        </Link>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                </>
-            )}
-        </div>
-    );
+      <ColophonModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+    </div>
+  );
 };
 
 export default Timeline;
