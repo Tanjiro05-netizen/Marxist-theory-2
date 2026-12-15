@@ -340,7 +340,7 @@ export const ExhibitionWall = ({ events, activeEvent, onActiveEventChange, onIns
               </div>
 
               <h1 className="mt-7 font-serif text-[clamp(1.9rem,3vw,3.15rem)] font-normal leading-[1.08] tracking-[-0.02em] text-[#EFECE4]">
-                Communism in <span className="italic text-[#D8D3C8]">World History</span>
+                Revolutionary <span className="italic text-[#D8D3C8]">World History</span>
               </h1>
 
               <p className="mt-5 font-serif text-[17px] md:text-[18.5px] leading-[1.7] text-[#9A958C] max-w-[46ch]">

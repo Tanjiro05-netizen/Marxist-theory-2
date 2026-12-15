@@ -28,7 +28,7 @@ export const ColophonModal = ({ open, onClose }) => {
             <div className="flex items-start justify-between gap-6 pb-5 border-b border-[#EAE7DF]/[0.09]">
               <div>
                 <h2 className="font-serif text-[24px] font-normal tracking-[-0.02em] text-[#F5F2EA]">
-                  Communism in World History, <span className="font-sans font-semibold tabular-nums">1649–1991</span>
+                  Revolutionary World History, <span className="font-sans font-semibold tabular-nums">1649–1991</span>
                 </h2>
                 <p className="mt-1 text-[13px] text-[#78756E] tabular-nums">
                   {TIMELINE_EVENTS.length} historical entries across six eras

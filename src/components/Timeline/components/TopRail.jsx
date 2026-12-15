@@ -21,7 +21,7 @@ export const TopRail = ({ viewMode, onChangeView, onJumpToEra, timelineScope, on
           <span className="relative w-2 h-2 rounded-full bg-[#C8231A] shadow-[0_0_12px_rgba(200,35,26,0.8)]"/>
         </span>
         <span className="font-serif text-[16px] md:text-[17.5px] font-normal tracking-[-0.01em] text-[#F5F2EA] group-hover:text-white transition-colors">
-          Communism in World History
+          Revolutionary World History
         </span>
         <span className="hidden sm:inline text-[13px] font-medium text-[#847F76] tabular-nums">
           1649–1991
